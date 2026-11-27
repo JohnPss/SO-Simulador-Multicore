@@ -124,9 +124,10 @@ cores,policy,mode,quantum,aging_enabled,aging_interval,cs_cost,mem_policy,frames
 ### 4.2 `processes.csv` (1 linha por processo, ordenado por `pid`)
 Colunas exatas (22 colunas):
 ```csv
-pid,name,priority,estimated_burst,arrival_cycle,first_run_cycle,completion_cycle,waiting_time,turnaround_time,response_time,cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,context_switches,migrations,instructions_executed,page_hits,page_faults,swap_outs,dirty_writebacks,status,final_pc
+pid,name,priority,estimated_burst,arrival_cycle,first_run_cycle,completion_cycle,waiting_time,turnaround_time,response_time,cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,context_switches,migrations,instructions_executed,page_hits,page_faults,swap_outs,dirty_writebacks,status,final_pc,final_r0,final_r1,final_r2,final_r3,final_r4,final_r5,final_r6,final_r7
 ```
 - `status`: `OK` se `halted && !kernelError`, ou `ERROR` se `kernelError`.
+- `final_r0..final_r7`: registradores finais em hexadecimal `0xXXXX`.
 - `final_pc`: hexadecimal `0x0000` (4 dígitos maiúsculos) ou inteiro decimal — padrão: hexadecimal `0xXXXX` (ex.: `0x0005`).
 
 ### 4.3 `cores.csv` (1 linha por núcleo, ordenado por `core_id`)

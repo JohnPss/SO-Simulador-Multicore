@@ -844,7 +844,8 @@ void testReporterCSVExportsExactSchemas() {
         "completion_cycle,waiting_time,turnaround_time,response_time,"
         "cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,context_switches,"
         "migrations,instructions_executed,page_hits,page_faults,swap_outs,"
-        "dirty_writebacks,status,final_pc";
+        "dirty_writebacks,status,final_pc,"
+        "final_r0,final_r1,final_r2,final_r3,final_r4,final_r5,final_r6,final_r7";
 
     const std::string expectedCoresHeader =
         "core_id,busy_cycles,idle_cycles,ctx_switch_cycles,mem_stall_cycles,"
@@ -870,14 +871,14 @@ void testReporterCSVExportsExactSchemas() {
         CHECK(countCsvColumns(appendedLines[2]) == 30u);
     }
 
-    // processes.csv (22 colunas)
+    // processes.csv (30 colunas: 22 + R0..R7 finais)
     {
         auto lines = readAllLines(processesPath);
         CHECK(lines.size() == 1u + res.processes.size());
         CHECK_MSG(lines[0] == expectedProcessesHeader, "Cabecalho de processes.csv divergente");
-        CHECK(countCsvColumns(lines[0]) == 22u);
+        CHECK(countCsvColumns(lines[0]) == 30u);
         for (size_t i = 1; i < lines.size(); ++i) {
-            CHECK(countCsvColumns(lines[i]) == 22u);
+            CHECK(countCsvColumns(lines[i]) == 30u);
         }
     }
 

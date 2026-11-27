@@ -274,7 +274,8 @@ bool ReporterCSV::writeProcessesCSV(const std::string& filePath,
         << "completion_cycle,waiting_time,turnaround_time,response_time,"
         << "cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,"
         << "context_switches,migrations,instructions_executed,page_hits,"
-        << "page_faults,swap_outs,dirty_writebacks,status,final_pc\n";
+        << "page_faults,swap_outs,dirty_writebacks,status,final_pc,"
+        << "final_r0,final_r1,final_r2,final_r3,final_r4,final_r5,final_r6,final_r7\n";
 
     std::vector<ProcessMetrics> sorted = result.processes;
     std::sort(sorted.begin(), sorted.end(),
@@ -303,7 +304,12 @@ bool ReporterCSV::writeProcessesCSV(const std::string& filePath,
             << p.swapOuts << ','
             << p.dirtyWriteBacks << ','
             << statusStr << ','
-            << formatHex16(p.finalContext.PC) << '\n';
+            << formatHex16(p.finalContext.PC);
+        // Registradores finais R0..R7 (permitem conferir o resultado funcional de cada job)
+        for (size_t r = 0; r < RegisterBank::NUM_REGISTERS; ++r) {
+            out << ',' << formatHex16(p.finalContext.R[r]);
+        }
+        out << '\n';
     }
 
     return out.good();
