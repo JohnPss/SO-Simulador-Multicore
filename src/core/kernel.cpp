@@ -1,7 +1,11 @@
 #include "kernel.hpp"
 
 #include "../../loader/parser.hpp"
+#include "../../loader/ram_loader.hpp"
+#include "../cpu/cpu.hpp"
+#include "../memory.hpp"
 #include <algorithm>
+#include <exception>
 #include <iomanip>
 #include <sstream>
 
@@ -320,86 +324,104 @@ bool Kernel::runSelfCheck(std::string& reportOut) const {
         return false;
     }
 
-    SimConfig refCfg;
-    refCfg.numCores          = 1;
-    refCfg.schedPolicy       = SchedulingPolicy::FCFS;
-    refCfg.execMode          = ExecutionMode::NON_PREEMPTIVE;
-    refCfg.quantum           = DEFAULT_QUANTUM;
-    refCfg.agingEnabled      = false;
-    refCfg.agingInterval     = DEFAULT_AGING_INTERVAL;
-    refCfg.contextSwitchCost = 0;
-    refCfg.memPolicy         = ReplacementPolicyType::LRU;
-    refCfg.offsetBits        = config_.offsetBits;
-    refCfg.numFrames         = refCfg.maxSupportedFrames();
-    refCfg.pageFaultCost     = 0;
-    refCfg.writeBackCost     = 0;
-    refCfg.traceEnabled      = false;
-    refCfg.selfCheckEnabled  = false;
-    refCfg.maxCyclesPerJob   = config_.maxCyclesPerJob;
-
-    Kernel refKernel(refCfg);
-    if (!refKernel.loadBatchFromJobs(loadedJobs_)) {
-        reportOut = "Self-check falhou: erro ao carregar lote de referencia.";
-        return false;
-    }
-    refKernel.run();
-
-    const auto& refPcbs = refKernel.getPCBs();
-    if (refPcbs.size() != pcbs_.size()) {
-        reportOut = "Self-check falhou: quantidade de processos divergente.";
-        return false;
-    }
-
+    // ------------------------------------------------------------------------
+    // Referência = caminho de dados ORIGINAL do baseline single-core:
+    // CPU::step() legado (ControlUnit do trabalho anterior), RAM global linear
+    // (src/memory.cpp) e RAMLoader carregando o job na base 512, exatamente como
+    // o BatchManager do baseline faz. Não há MMU, paginação, escalonador nem
+    // troca de contexto nessa execução: se o simulador multicore (com
+    // preempção, migração entre núcleos e swap de páginas) produzir o mesmo
+    // estado final, a troca de contexto e a substituição de páginas não
+    // corromperam nenhum dado.
+    // ------------------------------------------------------------------------
     std::ostringstream diffs;
     bool allOk = true;
 
+    auto hex4 = [](uint32_t v) {
+        std::ostringstream o;
+        o << "0x" << std::hex << std::uppercase << std::setw(4) << std::setfill('0')
+          << (v & 0xFFFFu);
+        return o.str();
+    };
+
     for (size_t i = 0; i < pcbs_.size(); ++i) {
         const ProcessControlBlock& actual = *pcbs_[i];
-        const ProcessControlBlock& ref    = *refPcbs[i];
+        const JobData& job = loadedJobs_[i];
+        const std::string tag = "[PID " + std::to_string(actual.pid) + " (" + actual.name + ")] ";
 
-        if (actual.halted != ref.halted) {
-            allOk = false;
-            diffs << "[PID " << actual.pid << " (" << actual.name << ")] halted divergente: atual="
-                  << actual.halted << " ref=" << ref.halted << "\n";
+        // --- Execução de referência no baseline (estado global zerado por job) ---
+        std::fill(RAM, RAM + TAM_RAM, static_cast<uint16_t>(0));
+        CPU refCpu;
+        refCpu.reset();
+        refCpu.setPC(OS_RESERVED_MEM);
+        bool refError = !RAMLoader::carregarNaRAM(job, RAM, TAM_RAM);
+        uint64_t refInstructions = 0;
+        while (!refError && !refCpu.isHalted()) {
+            if (config_.maxCyclesPerJob > 0 && refInstructions >= config_.maxCyclesPerJob) {
+                refError = true;
+                break;
+            }
+            try {
+                refCpu.step();
+            } catch (const std::exception&) {
+                refError = true;
+            }
+            ++refInstructions;
         }
-        if (actual.kernelError != ref.kernelError) {
+
+        if (actual.kernelError != refError) {
             allOk = false;
-            diffs << "[PID " << actual.pid << " (" << actual.name << ")] kernelError divergente: atual="
-                  << actual.kernelError << " ref=" << ref.kernelError << "\n";
+            diffs << tag << "status divergente: multicore kernelError=" << actual.kernelError
+                  << " baseline erro=" << refError << "\n";
+            continue;
         }
-        if (actual.context.PC != ref.context.PC) {
+        if (refError) {
+            continue; // ambos abortaram: estado final não é comparável
+        }
+
+        const CPUContext refCtx = refCpu.getRegisterBank().getContext();
+
+        // PC: o baseline usa endereço físico (base 512); o multicore usa endereço lógico.
+        const uint16_t actualPhysPC =
+            static_cast<uint16_t>(actual.context.PC + OS_RESERVED_MEM);
+        if (actualPhysPC != refCtx.PC) {
             allOk = false;
-            diffs << "[PID " << actual.pid << " (" << actual.name << ")] PC divergente: atual=0x"
-                  << std::hex << std::uppercase << std::setw(4) << std::setfill('0')
-                  << actual.context.PC << " ref=0x" << std::setw(4) << ref.context.PC
-                  << std::dec << "\n";
+            diffs << tag << "PC divergente: multicore=" << hex4(actual.context.PC)
+                  << " (+512=" << hex4(actualPhysPC) << ") baseline=" << hex4(refCtx.PC) << "\n";
         }
         for (size_t r = 0; r < RegisterBank::NUM_REGISTERS; ++r) {
-            if (actual.context.R[r] != ref.context.R[r]) {
+            if (actual.context.R[r] != refCtx.R[r]) {
                 allOk = false;
-                diffs << "[PID " << actual.pid << " (" << actual.name << ")] R" << r
-                      << " divergente: atual=0x" << std::hex << std::uppercase
-                      << std::setw(4) << std::setfill('0') << actual.context.R[r]
-                      << " ref=0x" << std::setw(4) << ref.context.R[r] << std::dec << "\n";
+                diffs << tag << "R" << r << " divergente: multicore=" << hex4(actual.context.R[r])
+                      << " baseline=" << hex4(refCtx.R[r]) << "\n";
             }
         }
-        for (const auto& kv : loadedJobs_[i].variaveis) {
-            const uint16_t addr      = kv.first;
-            const uint16_t actualVal = mmu_->readLogicalDirect(actual.pid, addr);
-            const uint16_t refVal    = refKernel.getMMU().readLogicalDirect(ref.pid, addr);
+        // Compara TODO o espaço lógico do processo (código + dados + palavras não declaradas).
+        for (uint32_t addr = 0; addr < actual.logicalMemSize; ++addr) {
+            const uint32_t physAddr = OS_RESERVED_MEM + addr;
+            if (physAddr >= TAM_RAM) {
+                break;
+            }
+            const uint16_t actualVal =
+                mmu_->readLogicalDirect(actual.pid, static_cast<uint16_t>(addr));
+            const uint16_t refVal = RAM[physAddr];
             if (actualVal != refVal) {
                 allOk = false;
-                diffs << "[PID " << actual.pid << " (" << actual.name << ")] MEM[0x"
-                      << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << addr
-                      << "] divergente: atual=0x" << std::setw(4) << actualVal
-                      << " ref=0x" << std::setw(4) << refVal << std::dec << "\n";
+                diffs << tag << "MEM[" << hex4(addr) << "] divergente: multicore="
+                      << hex4(actualVal) << " baseline=" << hex4(refVal) << "\n";
             }
+        }
+        if (actual.instructionsExecuted != refInstructions) {
+            allOk = false;
+            diffs << tag << "instrucoes executadas divergentes: multicore="
+                  << actual.instructionsExecuted << " baseline=" << refInstructions << "\n";
         }
     }
 
     if (allOk) {
         reportOut = "Self-check OK: " + std::to_string(pcbs_.size()) +
-                    " processos validados 100% contra referencia single-core.";
+                    " processos com registradores, PC, memoria logica e contagem de "
+                    "instrucoes identicos ao baseline single-core original.";
     } else {
         reportOut = diffs.str();
     }

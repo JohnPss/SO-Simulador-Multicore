@@ -35,7 +35,7 @@ struct SimConfig {
     std::string outputDir;                                           ///< Diretório de saída para CSVs/output.dat (vazio = padrão)
     bool traceEnabled              = false;                          ///< Gera timeline.csv (Diagrama de Gantt) quando true
     bool legacyMode                = false;                          ///< Executa o BatchManager single-core original do baseline
-    bool selfCheckEnabled          = false;                          ///< Valida resultados finais contra referência single-core
+    bool selfCheckEnabled          = false;                          ///< Valida o estado final contra o baseline single-core original (CPU legada + RAM linear)
     bool appendSummary             = false;                          ///< Anexa linha ao summary.csv existente em vez de sobrescrever
     uint64_t maxCyclesPerJob       = DEFAULT_MAX_CYCLES_PER_JOB;     ///< Limite de segurança contra loops infinitos
 

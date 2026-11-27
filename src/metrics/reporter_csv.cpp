@@ -153,7 +153,7 @@ void writeReportBody(std::ostream& out, const SimulationResult& result, bool inc
     }
 
     if (cfg.selfCheckEnabled) {
-        out << "\nSelf-Check (Multicore vs Referencia Single-Core): "
+        out << "\nSelf-Check (Multicore vs Baseline Single-Core original): "
             << (result.selfCheckPassed ? "PASSOU" : "FALHOU") << "\n";
         if (!result.selfCheckReport.empty()) {
             out << "  " << result.selfCheckReport << "\n";

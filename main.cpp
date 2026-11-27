@@ -44,7 +44,7 @@ void printHelp(const char* progName) {
         << "  --out-dir <dir>            Diretorio de saida para logs/CSVs (padrao: results/last_run)\n"
         << "  --append-summary <csv>     Anexa linha resumo neste arquivo CSV consolidado\n"
         << "  --trace                    Gera timeline.csv (ciclo a ciclo para Diagrama de Gantt)\n"
-        << "  --self-check               Valida registradores/memoria contra referencia single-core\n"
+        << "  --self-check               Compara R0..R7, PC e memoria final com o baseline single-core original\n"
         << "  --legacy                   Executa BatchManager single-core original do baseline\n"
         << "  --quiet                    Suprime resumo detalhado no stdout\n"
         << "  -h, --help                 Exibe esta mensagem de ajuda\n\n"

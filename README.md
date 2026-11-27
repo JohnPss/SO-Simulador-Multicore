@@ -137,7 +137,7 @@ Uso: ./simulador [opcoes] [job1.txt job2.txt ...]
 | `--out-dir` | `<dir>` | `results/last_run` | Diretório de saída para `output.dat`, `summary.csv`, `processes.csv`, `cores.csv` |
 | `--append-summary` | `<csv>` | *(nenhum)* | Anexa a linha de resumo consolidado ao CSV especificado |
 | `--trace` | *(flag)* | *desligada* | Exporta `timeline.csv` ciclo a ciclo para geração de Diagramas de Gantt |
-| `--self-check` | *(flag)* | *desligada* | Valida registradores finais (`R0..R7`, `PC`) e `.data` contra referência single-core |
+| `--self-check` | *(flag)* | *desligada* | Reexecuta cada job no caminho de dados do baseline single-core original (`CPU::step()` legado + RAM linear) e compara `R0..R7`, `PC`, todo o espaço lógico de memória e a contagem de instruções |
 | `--legacy` | *(flag)* | *desligada* | Executa o `BatchManager` single-core original do baseline |
 | `--quiet` | *(flag)* | *desligada* | Suprime o relatório detalhado no `stdout` |
 | `-h`, `--help` | *(flag)* | — | Exibe ajuda completa da linha de comando |

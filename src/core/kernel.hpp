@@ -63,8 +63,9 @@ struct SimulationResult {
  *    - Recolhe processos finalizados (`hasProcessFinished()`), libera quadros
  *      na MMU (`releaseProcessFrames(pid, true)`) e registra `completionCycle`.
  *    - Registra `TimelineEvent` por núcleo se `config_.traceEnabled == true`.
- * 3. Self-Check Opcional: compara registradores e variáveis finais na memória
- *    contra execução de referência single-core sem pressão de memória.
+ * 3. Self-Check Opcional: reexecuta cada job no caminho de dados do baseline
+ *    single-core original (CPU::step() legado + RAM linear global) e compara
+ *    registradores, PC, todo o espaço lógico de memória e nº de instruções.
  */
 class Kernel {
 private:
@@ -111,9 +112,9 @@ public:
     SimulationResult run();
 
     /**
-     * @brief Valida o estado final (registradores R0..R7, PC e variáveis `.data`)
-     * de todos os processos contra uma execução de referência single-core não
-     * preemptiva sem substituição de páginas.
+     * @brief Valida o estado final (R0..R7, PC, memória lógica completa e nº de
+     * instruções) de todos os processos contra a execução de cada job no caminho
+     * de dados do baseline single-core original (sem MMU, escalonador ou preempção).
      */
     bool runSelfCheck(std::string& reportOut) const;
 
