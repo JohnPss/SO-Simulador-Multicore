@@ -1,138 +1,243 @@
-# Simulador RISC 16-bits com Processamento Batch
-![C++](https://img.shields.io/badge/Linguagem-C++-green.svg)
-![Make](https://img.shields.io/badge/Compilacao-Make-orange)
-  
+# Simulador Multicore RISC 16-bits & Gerenciamento de Memória (Modelo Tanenbaum)
 
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
+![Make](https://img.shields.io/badge/Build-Make-orange)
+![Python](https://img.shields.io/badge/Benchmarks-Python%203-3776AB?logo=python)
+![Warnings](https://img.shields.io/badge/Warnings-0%20(-Wall%20-Wextra%20-Wpedantic)-brightgreen)
 
---- 
+Simulador determinístico de **arquitetura multicore SMP** e **memória virtual paginada (Modelo Tanenbaum)** em **C++17**, desenvolvido como Trabalho Final da disciplina de **Sistemas Operacionais Modernos** (DECOM-DV / CEFET-MG).
 
-Simulador de uma máquina **RISC de 16 bits**, desenvolvido em **C++17**
-para a disciplina de Sistemas Operacionais.
+O projeto evolui diretamente o simulador single-core RISC 16 bits (*baseline* `BatchManager`) para um ambiente multicore completo com `n` núcleos compartilhando uma única RAM principal unificada, 4 políticas clássicas de escalonamento nos modos não preemptivo e preemptivo, troca de contexto real, proteção de memória, substituição de páginas (`FIFO`, `LRU` e `Clock`) com *dirty bit* (*write-back*), validação automática funcional (`--self-check`) e pipeline reprodutível de benchmarks e figuras científicas padrão IEEE (`make bench`).
 
-O projeto implementa uma CPU modular, memória RAM, processamento em lote
-(*batch*), loader, clock, métricas e execução de programas em Assembly.
+---
 
-### Características
+## 1. Visão Geral da Arquitetura
 
--   Arquitetura RISC de 16 bits
--   8 registradores gerais (`R0`--`R7`)
--   Registradores `PC` e `IR`
--   Memória de 65.536 palavras de 16 bits
-    -   Área protegida do sistema: `0x0000`--`0x01FF`
-    -   Área de usuário a partir de `0x0200`
--   Execução sequencial de Jobs
--   Simulação de clock e acessos à RAM/disco
--   Geração de métricas em `output.dat`
+- **Motor Determinístico Lockstep (Ciclo a Ciclo):** um clock global único avança de 1 em 1 ciclo iterando sobre os núcleos `0..n-1` em ordem fixa, garantindo reprodutibilidade **100% bit-a-bit** (zero condições de corrida).
+- **Lote Fixo em `t = 0`:** todos os programas são lidos do disco antes do início do loop de simulação (`Kernel::loadBatch()`). A admissão de novos processos durante a execução é estritamente proibida.
+- **Arquitetura Multicore SMP (`n` configurável):** suporta `1` a `64` núcleos (padrão `4`; benchmarks em `1, 2, 4, 8`), cada qual com sua própria instância isolada de `CPU` (`RegisterBank` `R0..R7`, `PC`, `IR`, `ULA` e `ControlUnit`), conectados a uma fila global `READY` e a uma única RAM principal compartilhada.
+- **Escalonamento (4 Políticas × 2 Modos):**
+  - **FCFS** (*First-Come, First-Served*)
+  - **SJN / SRTN** (*Shortest Job Next* não preemptivo; *Shortest Remaining Time Next* com quantum no modo preemptivo)
+  - **RR** (*Round Robin* circular com quantum configurável)
+  - **Prioridade + Aging** (`1` = maior prioridade, `5` = menor prioridade; promoção por *aging* anti-*starvation* no modo preemptivo, desativável via `--no-aging`)
+  - **Troca de Contexto Real:** salva/restaura `CPUContext` (`R0..R7`, `PC`, `IR`) e alterna o espaço de tabela de páginas (`PTBR`/`activePid`) com custo configurável (padrão `4` ciclos; carga fria inicial = `0` ciclos).
+- **Memória Virtual — Modelo Tanenbaum (`MMU`):**
+  - **Palavra de 16 bits** (`uint16_t`) em toda a pilha e **RAM física unificada** de `65.536` palavras (`0x0000..0x01FF` protegida para o SO; até `4.064` quadros de usuário de 16 palavras).
+  - **Endereçamento fatiado:** `12 bits` de bloco lógico (`[15:4]`) + `4 bits` de deslocamento interno (`[3:0]`, configurável via `--offset-bits`), com tradução `addrFisico = 512 + frameId * blockSize + offset`.
+  - **Proteção e Isolamento:** `PageTable` + `swapImage` por PCB, bloqueio de escrita em `.text` no nível de palavra (`logicalAddr < codeSize`), proteção NX contra *fetch* em `.data` e isolamento estrito da área do SO (`0..511`).
+  - **Políticas de Substituição:** **FIFO**, **LRU** e **Clock (Segunda Chance)** com *dirty bit* e *write-back* (`20` ciclos de *swap-in*, `+20` ciclos para página vítima suja). Inclui workload dedicado reproduzindo a **Anomalia de Belady** (`workloads/belady/belady_job.txt`).
+- **Métricas Obrigatórias e Logs:** exporta `output.dat`, `summary.csv`, `processes.csv`, `cores.csv` e `timeline.csv` (`--trace`), registrando as 5 métricas exigidas (**AWT**, **ATT**, **Utilização Média da CPU**, **Eficiência por Núcleo** e **Throughput Global**), além de tempo de resposta, IPC global, Índice de Justiça de Jain, trocas de contexto, migrações, *hit rate*, *swap-outs* e *dirty write-backs*.
 
-### Documentação
+---
 
-- [Documentação Final](docs/SO_Documentação.pdf)
-- [Manual da Máquina — Assembly](docs/SO_ManualAssembly.pdf)
+## 2. Pré-requisitos
 
+- **Compilador C++17:** `g++` (GCC 9+ ou compatível com `<filesystem>`)
+- **Build:** `make`
+- **Benchmarks e Figuras IEEE (`make bench`):** `python3` com `matplotlib` e `numpy`
 
-##  Estrutura
+Exemplo de instalação em sistemas Debian/Ubuntu:
 
-``` text
-.
-├── docs/           # Documentação
-├── loader/         # Batch, clock, parser, métricas e relatório
-├── src/
-│   ├── cpu/        # CPU, ULA, controle e registradores
-│   ├── memory.*    # Memória principal
-│   └── so.*        # Sistema
-├── tests/          # Testes
-├── main.cpp
-├── Makefile
-├── output.dat
-└── simulador
+```bash
+sudo apt-get update && sudo apt-get install -y g++ make python3 python3-matplotlib python3-numpy
 ```
 
+---
 
-## Instruções
+## 3. Instruções Exatas de Compilação, Execução, Testes e Benchmarks
 
-  Instrução     Opcode Descrição
-  ----------- -------- ---------------------
-  `LOAD`         `0x1` Carrega da memória
-  `ADD`          `0x2` Soma
-  `STORE`        `0x3` Armazena na memória
-  `SUB`          `0x4` Subtração
-  `AND`          `0x5` AND bit a bit
-  `OR`           `0x6` OR bit a bit
-  `BEQ`          `0x7` Desvio condicional
-  `JUMP`         `0x8` Salto incondicional
-  `HALT`         `0xF` Finaliza o Job
+### 3.1 Compilar o Simulador
 
-
-## Execução
-Este projeto utiliza o **Make** para gerenciar o fluxo de build e testes.
-
-### Compilar
-
-``` bash
+```bash
 make
 ```
 
-### Executar
+Compila todos os módulos com `-std=c++17 -Wall -Wextra -Wpedantic -O2` (0 warnings) e gera o executável `./simulador`.
 
-``` bash
+### 3.2 Executar o Simulador
+
+```bash
+# Execução multicore padrão (4 cores, RR preemptivo Q=15, LRU, 64 frames, lote principal + self-check)
 make run
+
+# Execução no modo legado single-core (baseline original sobre os 3 jobs clássicos)
+make run_legacy
 ```
 
-### Testes
-Para executar toda a suíte de testes:
-``` bash
+### 3.3 Executar Todas as 9 Suítes de Testes
+
+```bash
 make test
 ```
 
-Para executar testes de módulos específicos:
-``` bash
-make test_ula
-make test_registers
-make test_control_unit
-make test_cpu
-make test_memoria
-make test_cpu_memoria
+Executa em sequência as **6 suítes legadas do baseline** (preservando 100% de compatibilidade) mais as **3 novas suítes do simulador multicore**:
+
+| Alvo `make` | Escopo Validado |
+|---|---|
+| `make test_registers` | Banco de registradores (`R0..R7`, `PC`, `IR`, `CPUContext`) e tabela de registradores |
+| `make test_ula` | Operações aritméticas/lógicas e flags da ULA 16 bits |
+| `make test_control_unit` | Ciclo busca-decodificação-execução da Unidade de Controle (modo legado) |
+| `make test_cpu` | Integração completa da CPU com jobs do baseline |
+| `make test_memoria` | Memória linear do baseline e proteção da área do SO (`0x0000..0x01FF`) |
+| `make test_cpu_memoria` | Integração CPU + memória do baseline |
+| `make test_mmu` | Fatiamento `12+4` bits, isolamento, proteção `.text`/NX/SO, `FIFO`/`LRU`/`Clock`, `dirty bit` + *write-back* e **Anomalia de Belady** |
+| `make test_scheduler` | `FCFS`, `SJN`/`SRTN`, `RR` e `PRIORITY` (+ *aging* ON/OFF e rodízio por quantum) nos 2 modos |
+| `make test_multicore` | Conferência exata à mão das 5 métricas e invariantes, proibição de admissão dinâmica, determinismo bit-a-bit, matriz 48 cenários com `--self-check`, pressão severa de memória, *aging* anti-*starvation* e schemas CSV |
+
+### 3.4 Executar Matriz Experimental e Gerar Gráficos IEEE (`make bench`)
+
+```bash
+make bench
 ```
 
-### Limpar
-Para remover arquivos compilados e temporários:
-``` bash
+Executa `scripts/run_experiments.py` (baseline single-core + experimentos de escalabilidade `1/2/4/8` cores, comparação *aging* ON/OFF, sensibilidade ao quantum `Q=5..100`, políticas de memória `FIFO`/`LRU`/`Clock` em `8..64` frames, Anomalia de Belady e traces de Gantt) seguido de `scripts/plot_results.py`, produzindo todos os CSVs em `results/` e as **6 figuras padrão IEEE (PNG 300 DPI + PDF vetorial)** em `results/figures/`.
+
+### 3.5 Limpeza de Artefatos de Build
+
+```bash
 make clean
 ```
 
-Para consultar todos os comandos disponíveis:
+---
 
-``` bash
-make help
+## 4. Referência Completa da CLI (`./simulador`)
+
+```text
+Uso: ./simulador [opcoes] [job1.txt job2.txt ...]
 ```
 
-## Jobs
+### Opções de Arquitetura e Escalonamento
 
-Os programas executados pelo simulador são representados por arquivos .txt compostos por instruções hexadecimais de 16 bits. Os endereços carregados em memória são relativos à base de usuário (0x0200).
+| Flag | Argumento | Padrão | Descrição |
+|---|---|---|---|
+| `--cores` | `N` (`1..64`) | `4` | Número de núcleos SMP compartilhando a RAM unificada |
+| `--policy` | `fcfs \| sjn \| rr \| priority` | `fcfs` | Política de escalonamento global (aliases: `srtn`, `round-robin`, `prio`) |
+| `--mode` | `non-preemptive \| preemptive` | `non-preemptive` | Modo de execução (aliases: `np`, `p`) |
+| `--quantum` | `Q` (`>= 1`) | `15` | Fatia de tempo em ciclos `RUNNING` no modo preemptivo |
+| `--no-aging` | *(flag)* | *desligada* | Desativa *aging* na política `priority` preemptiva |
+| `--aging-interval` | `K` (`>= 1`) | `30` | Ciclos acumulados em `READY` para promover `effectivePriority` em 1 nível |
+| `--cs-cost` | `C` (`>= 0`) | `4` | Custo em ciclos de cada troca de contexto subsequente à carga fria |
 
-Exemplo:
+### Opções de Memória Virtual (Modelo Tanenbaum)
 
-``` text
-100A
-110B
-2201
-320C
+| Flag | Argumento | Padrão | Descrição |
+|---|---|---|---|
+| `--mem-policy` | `fifo \| lru \| clock` | `lru` | Política global de substituição de páginas (alias: `second-chance`) |
+| `--frames` | `M` (`1..4064`) | `64` | Quantidade de quadros físicos no pool compartilhado da RAM |
+| `--offset-bits` | `B` (`1..12`) | `4` | Bits de deslocamento interno (`4` → bloco de `16` palavras) |
+| `--pf-cost` | `P` (`>= 0`) | `20` | Penalidade em ciclos (`MEM_STALL`) por *page fault* (*swap-in*) |
+| `--wb-cost` | `W` (`>= 0`) | `20` | Penalidade adicional em ciclos para *write-back* de página suja (`dirty`) |
+
+### Opções de Entrada, Saída e Validação
+
+| Flag | Argumento | Padrão | Descrição |
+|---|---|---|---|
+| `--batch` | `<manifesto \| dir>` | *(3 jobs base)* | Manifesto `.list`/`.csv` (`arquivo[,prio[,burst]]`) ou diretório com `.txt` |
+| `--out-dir` | `<dir>` | `results/last_run` | Diretório de saída para `output.dat`, `summary.csv`, `processes.csv`, `cores.csv` |
+| `--append-summary` | `<csv>` | *(nenhum)* | Anexa a linha de resumo consolidado ao CSV especificado |
+| `--trace` | *(flag)* | *desligada* | Exporta `timeline.csv` ciclo a ciclo para geração de Diagramas de Gantt |
+| `--self-check` | *(flag)* | *desligada* | Valida registradores finais (`R0..R7`, `PC`) e `.data` contra referência single-core |
+| `--legacy` | *(flag)* | *desligada* | Executa o `BatchManager` single-core original do baseline |
+| `--quiet` | *(flag)* | *desligada* | Suprime o relatório detalhado no `stdout` |
+| `-h`, `--help` | *(flag)* | — | Exibe ajuda completa da linha de comando |
+
+### Exemplos Práticos
+
+```bash
+# 1. Round Robin preemptivo em 4 cores com validação funcional (--self-check) e trace Gantt
+./simulador --cores 4 --policy rr --mode preemptive --quantum 15 \
+  --mem-policy lru --frames 64 --batch workloads/lote_principal/batch.list \
+  --out-dir results/last_run --trace --self-check
+
+# 2. Prioridade preemptiva comparando Aging ativo vs --no-aging
+./simulador --cores 4 --policy priority --mode preemptive --quantum 15 \
+  --aging-interval 30 --batch workloads/lote_principal/batch.list --out-dir results/last_run
+./simulador --cores 4 --policy priority --mode preemptive --quantum 15 \
+  --no-aging --batch workloads/lote_principal/batch.list --out-dir results/last_run
+
+# 3. Estresse de memória com substituição Clock em 16 frames e self-check
+./simulador --cores 4 --policy rr --mode preemptive --quantum 15 \
+  --mem-policy clock --frames 16 --batch workloads/lote_principal/batch.list --self-check
+
+# 4. Reproduzir a Anomalia de Belady (FIFO 4 frames = 12 faults vs 5 frames = 13 faults)
+./simulador workloads/belady/belady_job.txt --cores 1 --mem-policy fifo --frames 4 --self-check
+./simulador workloads/belady/belady_job.txt --cores 1 --mem-policy fifo --frames 5 --self-check
+
+# 5. Executar o baseline single-core original sobre o lote principal
+./simulador --legacy --batch workloads/lote_principal/batch.list
+```
+
+---
+
+## 5. Formato de Jobs e Metadados Retrocompatíveis
+
+Os arquivos `.txt` preservam 100% de compatibilidade com a ISA RISC de 16 bits do baseline (`LOAD`, `ADD`, `STORE`, `SUB`, `AND`, `OR`, `BEQ`, `JUMP`, `HALT`). Metadados opcionais para `SJN`/`SRTN` e `PRIORITY` são declarados em comentários `//` (ignorados pelo parser legado):
+
+```text
+// @priority 2
+// @burst 180
+1010
+1111
+...
 F000
 
 .data
-0A 0005
-0B 0007
-0C 0000
+10 0005
+11 0007
 ```
 
-Os endereços dos Jobs são relativos à base `0x0200`.
+---
 
-Consulte o [Manual da Máquina --- Assembly](docs/SO_ManualAssembly.pdf)
-para o formato completo dos programas e a codificação das instruções.
+## 6. Estrutura do Repositório
 
-## Colaboradores
-
- ![Contributors](https://readme-contribs.as93.net/contributors/msjujubr/OperationalSystem)
-
-
-------------------------------------------------------------------------
+```text
+.
+├── main.cpp                          # Interface CLI completa (multicore + modo --legacy)
+├── Makefile                          # Build, run, run_legacy, 9 suítes de testes e make bench
+├── src/
+│   ├── defines.hpp                   # ISA RISC 16-bits, constantes padrão e enums canônicos
+│   ├── core/
+│   │   ├── sim_config.hpp            # Struct de configuração global da simulação
+│   │   ├── core.{hpp,cpp}            # Núcleo físico SMP (IDLE/RUNNING/CONTEXT_SWITCH/MEM_STALL)
+│   │   └── kernel.{hpp,cpp}          # Orquestrador determinístico lockstep + self-check
+│   ├── scheduler/
+│   │   ├── pcb.hpp                   # ProcessControlBlock (CPUContext, PageTable, swapImage, métricas)
+│   │   └── scheduler.{hpp,cpp}       # IScheduler + FCFS, SJN/SRTN, RR e Priority (+ Aging)
+│   ├── memory/
+│   │   ├── memory_bus.hpp            # Interface pura IMemoryBus e MemoryAccessResult
+│   │   ├── page_table.hpp            # PageTableEntry e PageTable por processo
+│   │   ├── replacement_policy.{hpp,cpp} # Políticas FIFO, LRU e Clock (Segunda Chance)
+│   │   └── mmu.{hpp,cpp}             # MMU Tanenbaum (12+4 bits, proteção, swap, write-back)
+│   ├── metrics/
+│   │   ├── metrics_collector.{hpp,cpp} # Cálculo exato das 5 métricas obrigatórias + Jain Fairness
+│   │   └── reporter_csv.{hpp,cpp}    # Exportação de output.dat, summary/processes/cores/timeline.csv
+│   ├── cpu/                          # CPU modular RISC 16-bits (RegisterBank, ULA, ControlUnit)
+│   ├── memory.{hpp,cpp}              # Memória linear do baseline (preservada para --legacy/testes)
+│   └── so.{hpp,cpp}                  # Módulo legado preservado
+├── loader/                           # JobParser (+ @priority/@burst/manifestos), BatchManager legado
+├── tests/                            # 3 jobs do baseline + test_mmu, test_scheduler, test_multicore
+├── workloads/
+│   ├── lote_principal/               # 16 jobs (4 perfis × 4 jobs), batch.list e expected.json
+│   └── belady/belady_job.txt         # Workload executável que reproduz a Anomalia de Belady
+├── scripts/
+│   ├── gen_workloads.py              # Mini-assembler determinístico gerador dos 16 workloads
+│   ├── run_experiments.py            # Orquestrador automatizado da matriz experimental
+│   └── plot_results.py               # Gerador das 6 figuras IEEE (300 DPI PNG + PDF vetorial)
+├── docs/
+│   ├── interfaces.md                 # Contratos de interface, invariantes e schemas CSV
+│   ├── notas-artigo.md               # Insumo técnico estruturado, pseudocódigos e tabelas para o artigo IEEE
+│   ├── SO_Documentação.pdf           # Documentação do baseline
+│   └── SO_ManualAssembly.pdf         # Manual da ISA RISC 16-bits
+└── results/
+    ├── baseline_singlecore.csv       # Métricas por job no modo --legacy (single-core baseline)
+    ├── baseline_summary.csv          # Resumo consolidado do baseline single-core
+    ├── exp1_multicore_sched.csv      # Escalabilidade: 1/2/4/8 cores × 4 políticas × 2 modos (32 cenários)
+    ├── exp_aging_comparison.csv      # Prioridade preemptiva: Aging ON vs --no-aging (1/2/4 cores)
+    ├── exp2_quantum.csv              # Sensibilidade ao quantum (Q = 5..100) em RR e Prioridade
+    ├── exp3_memory.csv               # Memória Tanenbaum: frames 8..64 × FIFO/LRU/Clock (RR e FCFS)
+    ├── exp3_belady.csv               # Experimento da Anomalia de Belady (frames 2..7)
+    ├── aging/                        # Logs detalhados (processes.csv/cores.csv) do estudo de Aging
+    ├── gantt/                        # Traces completos (--trace) de 4 cores para Gantt e eficiência
+    └── figures/                      # Figuras IEEE `fig1`..`fig6` em `.png` (300 DPI) e `.pdf`
+```
