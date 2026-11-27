@@ -1,0 +1,47 @@
+// ============================================================================
+// Workload: Anomalia de Belady (Belady, 1966) — Execucao Real na CPU + MMU
+// ============================================================================
+// @priority 3
+// @burst 28
+//
+// Descricao:
+//   Todo o segmento .text (15 instrucoes: 0x00..0x0E) reside no bloco logico 0.
+//   As 12 instrucoes LOAD iniciais acessam as paginas de dados na sequencia
+//   classica de Belady:
+//     1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5
+//   mapeadas nos enderecos logicos 0x10, 0x20, 0x30, 0x40 e 0x50 (blocos 1..5
+//   com offsetBits = 4, blockSize = 16 palavras).
+//   Ao final, soma R0 + R4 (0x0001 + 0x0005 = 0x0006) e salva em [0x51]
+//   (bloco 5) para verificacao funcional (self-check).
+//
+// Resultado Empirico na CPU + MMU (offsetBits = 4, 1 processo):
+//   - FIFO com 4 quadros: 12 page faults
+//   - FIFO com 5 quadros: 13 page faults  --> ANOMALIA DE BELADY (13 > 12)!
+//   - LRU  com 4 quadros: 11 page faults
+//   - LRU  com 5 quadros:  9 page faults  --> Monotonico decrescente (9 <= 11)
+//   - Par de quadros que reproduz Belady neste job: M = 4 vs M = 5 frames.
+// ============================================================================
+
+1010 // 0x00: LOAD  R0, [0x10] (Bloco 1, valor = 0x0001)
+1120 // 0x01: LOAD  R1, [0x20] (Bloco 2, valor = 0x0002)
+1230 // 0x02: LOAD  R2, [0x30] (Bloco 3, valor = 0x0003)
+1340 // 0x03: LOAD  R3, [0x40] (Bloco 4, valor = 0x0004)
+1010 // 0x04: LOAD  R0, [0x10] (Bloco 1)
+1120 // 0x05: LOAD  R1, [0x20] (Bloco 2)
+1450 // 0x06: LOAD  R4, [0x50] (Bloco 5, valor = 0x0005)
+1010 // 0x07: LOAD  R0, [0x10] (Bloco 1)
+1120 // 0x08: LOAD  R1, [0x20] (Bloco 2)
+1230 // 0x09: LOAD  R2, [0x30] (Bloco 3)
+1340 // 0x0A: LOAD  R3, [0x40] (Bloco 4)
+1450 // 0x0B: LOAD  R4, [0x50] (Bloco 5)
+2504 // 0x0C: ADD   R5, R0, R4 (R5 = 1 + 5 = 6 / 0x0006)
+3551 // 0x0D: STORE R5, [0x51] (Salva checksum = 6 no Bloco 5)
+F000 // 0x0E: HALT
+
+.data
+10 0001 // Bloco 1: dado P1 = 1
+20 0002 // Bloco 2: dado P2 = 2
+30 0003 // Bloco 3: dado P3 = 3
+40 0004 // Bloco 4: dado P4 = 4
+50 0005 // Bloco 5: dado P5 = 5
+51 0000 // Bloco 5: checksum final esperado = 0x0006
