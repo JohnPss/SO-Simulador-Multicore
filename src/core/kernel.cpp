@@ -189,12 +189,23 @@ SimulationResult Kernel::run() {
 
         // 1. Avalia preempção em núcleos na fronteira limpa de instrução
         for (auto& core : cores_) {
-            if (core.canBePreempted() &&
-                scheduler_->shouldPreempt(core.getCurrentPcb())) {
+            if (!core.canBePreempted()) {
+                continue;
+            }
+            ProcessControlBlock* running = core.getCurrentPcb();
+            if (scheduler_->shouldPreempt(running)) {
                 ProcessControlBlock* preempted = core.preemptProcess();
                 if (preempted != nullptr) {
                     scheduler_->enqueue(preempted);
                 }
+            } else if (config_.execMode == ExecutionMode::PREEMPTIVE &&
+                       running->quantumRemaining == 0) {
+                // Quantum esgotado sem preempção (nenhum processo apto a assumir o
+                // núcleo): o processo continua e recebe uma NOVA fatia completa,
+                // como no RR clássico. Sem esta renovação o processo seguiria com
+                // quantum 0 e seria preemptado na primeira fronteira de instrução
+                // em que surgisse um concorrente, no meio de uma fatia "implícita".
+                running->quantumRemaining = config_.quantum;
             }
         }
 
