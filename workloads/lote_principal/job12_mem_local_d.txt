@@ -1,0 +1,54 @@
+// ===========================================================================
+// Job 12 - Memoria Localidade D
+// Perfil: mem_locality | Memory-bound com localidade temporal (hot=['0x30', '0x50', '0x60'], cold=['0xa0', '0xb0', '0xc0'], 8 iteracoes)
+// Instrucoes executadas: 208 | Ciclos CPU uteis: 333 | Paginas acessadas: 8
+// ===========================================================================
+// @priority 5
+// @burst 333
+
+.text
+8003 // [0x00] JUMP  0x003 (start) | Salta para inicio
+3432 // [0x01] STORE R4, [0x32] | Salva resultado final na pagina quente 0
+F000 // [0x02] HALT | Fim do job
+1030 // [0x03] LOAD  R0, [0x30] | R0 = 0 (comparacao BEQ)
+1131 // [0x04] LOAD  R1, [0x31] | R1 = 1 (decremento)
+1250 // [0x05] LOAD  R2, [0x50] | R2 = contador de iteracoes
+1460 // [0x06] LOAD  R4, [0x60] | R4 = acumulador
+7201 // [0x07] BEQ   R2, R0, 0x01 (done) | Se R2 == 0, termina
+1533 // [0x08] LOAD  R5, [0x33] | Hot 0 read
+1651 // [0x09] LOAD  R6, [0x51] | Hot 1 read
+2445 // [0x0A] ADD   R4, R4, R5 | R4 += Hot0
+1761 // [0x0B] LOAD  R7, [0x61] | Hot 2 read
+2446 // [0x0C] ADD   R4, R4, R6 | R4 += Hot1
+3433 // [0x0D] STORE R4, [0x33] | Hot 0 write (dirty)
+15A0 // [0x0E] LOAD  R5, [0xA0] | Cold 0 read (pagina fria)
+2445 // [0x0F] ADD   R4, R4, R5 | R4 += Cold0
+1533 // [0x10] LOAD  R5, [0x33] | Hot 0 read
+1651 // [0x11] LOAD  R6, [0x51] | Hot 1 read
+1761 // [0x12] LOAD  R7, [0x61] | Hot 2 read
+2447 // [0x13] ADD   R4, R4, R7 | R4 += Hot2
+3451 // [0x14] STORE R4, [0x51] | Hot 1 write (dirty)
+15B0 // [0x15] LOAD  R5, [0xB0] | Cold 1 read (pagina fria)
+2445 // [0x16] ADD   R4, R4, R5 | R4 += Cold1
+1533 // [0x17] LOAD  R5, [0x33] | Hot 0 read
+1651 // [0x18] LOAD  R6, [0x51] | Hot 1 read
+1761 // [0x19] LOAD  R7, [0x61] | Hot 2 read
+2446 // [0x1A] ADD   R4, R4, R6 | R4 += Hot1
+3461 // [0x1B] STORE R4, [0x61] | Hot 2 write (dirty)
+15C0 // [0x1C] LOAD  R5, [0xC0] | Cold 2 read (pagina fria)
+2445 // [0x1D] ADD   R4, R4, R5 | R4 += Cold2
+4221 // [0x1E] SUB   R2, R2, R1 | R2--
+8007 // [0x1F] JUMP  0x007 (loop) | Repete padrao com localidade temporal
+
+.data
+30 0000 // Zero
+31 0001 // Decremento = 1
+32 0000 // Saida final
+33 002D // Hot 0 valor inicial = 45
+50 0008 // Iteracoes = 8
+51 0030 // Hot 1 valor inicial
+60 0034 // Acumulador inicial
+61 0038 // Hot 2 valor inicial
+A0 002E // Cold 0 constante
+B0 002F // Cold 1 constante
+C0 0031 // Cold 2 constante

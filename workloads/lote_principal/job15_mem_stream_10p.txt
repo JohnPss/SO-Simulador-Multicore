@@ -1,0 +1,76 @@
+// ===========================================================================
+// Job 15 - Varredura Memoria 10 Paginas
+// Perfil: mem_streaming | Memory-bound de varredura / alta pressao (10 paginas com LOAD+STORE, 3 passadas)
+// Instrucoes executadas: 137 | Ciclos CPU uteis: 202 | Paginas acessadas: 14
+// ===========================================================================
+// @priority 4
+// @burst 202
+
+.text
+8003 // [0x00] JUMP  0x003 (start) | Salta para inicio
+3443 // [0x01] STORE R4, [0x43] | Salva checksum final da varredura
+F000 // [0x02] HALT | Fim do job
+1040 // [0x03] LOAD  R0, [0x40] | R0 = 0 (comparacao BEQ)
+1141 // [0x04] LOAD  R1, [0x41] | R1 = 1 (decremento)
+1242 // [0x05] LOAD  R2, [0x42] | R2 = contador de passadas
+1444 // [0x06] LOAD  R4, [0x44] | R4 = acumulador/checksum
+7201 // [0x07] BEQ   R2, R0, 0x01 (done) | Se R2 == 0, finaliza varredura
+1545 // [0x08] LOAD  R5, [0x45] | Varredura pagina 0 (read 0x45)
+2445 // [0x09] ADD   R4, R4, R5 | Acumula pagina 0
+2551 // [0x0A] ADD   R5, R5, R1 | Incrementa dado pagina 0
+3545 // [0x0B] STORE R5, [0x45] | Varredura pagina 0 (dirty write 0x45)
+1550 // [0x0C] LOAD  R5, [0x50] | Varredura pagina 1 (read 0x50)
+2445 // [0x0D] ADD   R4, R4, R5 | Acumula pagina 1
+2551 // [0x0E] ADD   R5, R5, R1 | Incrementa dado pagina 1
+3550 // [0x0F] STORE R5, [0x50] | Varredura pagina 1 (dirty write 0x50)
+1560 // [0x10] LOAD  R5, [0x60] | Varredura pagina 2 (read 0x60)
+2445 // [0x11] ADD   R4, R4, R5 | Acumula pagina 2
+2551 // [0x12] ADD   R5, R5, R1 | Incrementa dado pagina 2
+3560 // [0x13] STORE R5, [0x60] | Varredura pagina 2 (dirty write 0x60)
+1570 // [0x14] LOAD  R5, [0x70] | Varredura pagina 3 (read 0x70)
+2445 // [0x15] ADD   R4, R4, R5 | Acumula pagina 3
+2551 // [0x16] ADD   R5, R5, R1 | Incrementa dado pagina 3
+3570 // [0x17] STORE R5, [0x70] | Varredura pagina 3 (dirty write 0x70)
+1580 // [0x18] LOAD  R5, [0x80] | Varredura pagina 4 (read 0x80)
+2445 // [0x19] ADD   R4, R4, R5 | Acumula pagina 4
+2551 // [0x1A] ADD   R5, R5, R1 | Incrementa dado pagina 4
+3580 // [0x1B] STORE R5, [0x80] | Varredura pagina 4 (dirty write 0x80)
+1590 // [0x1C] LOAD  R5, [0x90] | Varredura pagina 5 (read 0x90)
+2445 // [0x1D] ADD   R4, R4, R5 | Acumula pagina 5
+2551 // [0x1E] ADD   R5, R5, R1 | Incrementa dado pagina 5
+3590 // [0x1F] STORE R5, [0x90] | Varredura pagina 5 (dirty write 0x90)
+15A0 // [0x20] LOAD  R5, [0xA0] | Varredura pagina 6 (read 0xA0)
+2445 // [0x21] ADD   R4, R4, R5 | Acumula pagina 6
+2551 // [0x22] ADD   R5, R5, R1 | Incrementa dado pagina 6
+35A0 // [0x23] STORE R5, [0xA0] | Varredura pagina 6 (dirty write 0xA0)
+15B0 // [0x24] LOAD  R5, [0xB0] | Varredura pagina 7 (read 0xB0)
+2445 // [0x25] ADD   R4, R4, R5 | Acumula pagina 7
+2551 // [0x26] ADD   R5, R5, R1 | Incrementa dado pagina 7
+35B0 // [0x27] STORE R5, [0xB0] | Varredura pagina 7 (dirty write 0xB0)
+15C0 // [0x28] LOAD  R5, [0xC0] | Varredura pagina 8 (read 0xC0)
+2445 // [0x29] ADD   R4, R4, R5 | Acumula pagina 8
+2551 // [0x2A] ADD   R5, R5, R1 | Incrementa dado pagina 8
+35C0 // [0x2B] STORE R5, [0xC0] | Varredura pagina 8 (dirty write 0xC0)
+15D0 // [0x2C] LOAD  R5, [0xD0] | Varredura pagina 9 (read 0xD0)
+2445 // [0x2D] ADD   R4, R4, R5 | Acumula pagina 9
+2551 // [0x2E] ADD   R5, R5, R1 | Incrementa dado pagina 9
+35D0 // [0x2F] STORE R5, [0xD0] | Varredura pagina 9 (dirty write 0xD0)
+4221 // [0x30] SUB   R2, R2, R1 | R2--
+8007 // [0x31] JUMP  0x007 (loop) | Proxima passada de varredura
+
+.data
+40 0000 // Zero
+41 0001 // Decremento = 1
+42 0003 // Passadas = 3
+43 0000 // Checksum final
+44 0017 // Semente inicial = 23
+45 0018 // Bloco de varredura 0
+50 001B // Bloco de varredura 1
+60 001E // Bloco de varredura 2
+70 0021 // Bloco de varredura 3
+80 0024 // Bloco de varredura 4
+90 0027 // Bloco de varredura 5
+A0 002A // Bloco de varredura 6
+B0 002D // Bloco de varredura 7
+C0 0030 // Bloco de varredura 8
+D0 0033 // Bloco de varredura 9

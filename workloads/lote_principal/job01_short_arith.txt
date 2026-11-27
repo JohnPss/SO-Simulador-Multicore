@@ -1,0 +1,32 @@
+// ===========================================================================
+// Job 01 - Curto CPU (Aritmetico)
+// Perfil: short_cpu | Curto CPU-bound (arith, 3 iteracoes, 2 paginas)
+// Instrucoes executadas: 25 | Ciclos CPU uteis: 32 | Paginas acessadas: 2
+// ===========================================================================
+// @priority 1
+// @burst 32
+
+.text
+8003 // [0x00] JUMP  0x003 (start) | Salta para inicio
+3415 // [0x01] STORE R4, [0x15] | Salva acumulador final
+F000 // [0x02] HALT | Fim do job
+1010 // [0x03] LOAD  R0, [0x10] | R0 = 0 (constante zero para BEQ)
+1111 // [0x04] LOAD  R1, [0x11] | R1 = 1 (decremento)
+1212 // [0x05] LOAD  R2, [0x12] | R2 = contador
+1313 // [0x06] LOAD  R3, [0x13] | R3 = passo/constante
+1414 // [0x07] LOAD  R4, [0x14] | R4 = acumulador inicial
+1516 // [0x08] LOAD  R5, [0x16] | R5 = mascara logica
+7201 // [0x09] BEQ   R2, R0, 0x01 (done) | Se R2 == 0, finaliza
+2443 // [0x0A] ADD   R4, R4, R3 | R4 += passo
+2442 // [0x0B] ADD   R4, R4, R2 | R4 += contador
+4221 // [0x0C] SUB   R2, R2, R1 | R2--
+8009 // [0x0D] JUMP  0x009 (loop) | Proxima iteracao
+
+.data
+10 0000 // Zero
+11 0001 // Decremento = 1
+12 0003 // Iteracoes = 3
+13 0007 // Passo = 7
+14 0003 // Acumulador inicial
+15 0000 // Resultado final
+16 00FF // Mascara = 0x00FF

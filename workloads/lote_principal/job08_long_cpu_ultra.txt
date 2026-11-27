@@ -1,0 +1,34 @@
+// ===========================================================================
+// Job 08 - Longo CPU (Ultra Acumulador)
+// Perfil: long_cpu | Longo CPU-bound (variante 4, 58 iteracoes, 2 paginas)
+// Instrucoes executadas: 416 | Ciclos CPU uteis: 423 | Paginas acessadas: 2
+// ===========================================================================
+// @priority 4
+// @burst 423
+
+.text
+8003 // [0x00] JUMP  0x003 (start) | Salta para inicio
+3415 // [0x01] STORE R4, [0x15] | Salva acumulador principal
+F000 // [0x02] HALT | Fim do job
+1010 // [0x03] LOAD  R0, [0x10] | R0 = 0 (comparacao BEQ)
+1111 // [0x04] LOAD  R1, [0x11] | R1 = 1 (decremento)
+1212 // [0x05] LOAD  R2, [0x12] | R2 = contador
+1313 // [0x06] LOAD  R3, [0x13] | R3 = constante A
+1414 // [0x07] LOAD  R4, [0x14] | R4 = acumulador 1
+1516 // [0x08] LOAD  R5, [0x16] | R5 = mascara
+7201 // [0x09] BEQ   R2, R0, 0x01 (done) | Se R2 == 0, encerra
+2443 // [0x0A] ADD   R4, R4, R3 | R4 += A
+2662 // [0x0B] ADD   R6, R6, R2 | R6 += contador
+4746 // [0x0C] SUB   R7, R4, R6 | R7 = R4 - R6
+5475 // [0x0D] AND   R4, R7, R5 | R4 = R7 & mask
+4221 // [0x0E] SUB   R2, R2, R1 | R2--
+8009 // [0x0F] JUMP  0x009 (loop) | Repete laco CPU-bound
+
+.data
+10 0000 // Zero
+11 0001 // Decremento = 1
+12 003A // Iteracoes = 58
+13 0011 // Constante A = 17
+14 0009 // Acumulador 1 inicial = 9
+15 0000 // Saida final
+16 1FFF // Mascara = 0x1FFF

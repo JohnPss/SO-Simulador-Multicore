@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+"""
+Gerador dos 6 Graficos Cientificos Padrao IEEE (PNG 300 DPI + PDF Vetorial).
+
+Le os CSVs gerados por `scripts/run_experiments.py` em `results/` e salva em
+`results/figures/`:
+  - fig1_multicore_vs_baseline.{png,pdf}:
+      Makespan, Speedup (Real vs Ideal vs Amdahl) e Throughput (1,2,4,8 cores vs Baseline).
+  - fig2_schedulers_comparison.{png,pdf}:
+      4 politicas (FCFS, SJN, RR, Prioridade) x 2 modos (Nao Preemptivo vs Preemptivo) em 4 cores.
+  - fig3_cpu_util_efficiency.{png,pdf}:
+      Utilizacao Media da CPU e Eficiencia por Nucleo (barras empilhadas: Util / Stall / CS / Ocioso).
+  - fig4_quantum_sensitivity.{png,pdf}:
+      Sensibilidade ao Quantum (Q=5..100): Turnaround, Waiting Time e Trocas de Contexto.
+  - fig5_memory_policies_belady.{png,pdf}:
+      Page Faults e Hit Rate vs Quadros Fisicos (FIFO vs LRU vs Clock) + painel Anomalia de Belady.
+  - fig6_gantt_4cores.{png,pdf}:
+      Diagrama de Gantt em 4 nucleos comparando FCFS (efeito comboio), SJN e RR (preempcao).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+import numpy as np
+
+
+# Paleta Okabe-Ito (colorblind-friendly, alto contraste para impressao/PDF IEEE)
+COLORS = {
+    "blue": "#0072B2",
+    "vermilion": "#D55E00",
+    "green": "#009E73",
+    "purple": "#CC79A7",
+    "orange": "#E69F00",
+    "sky": "#56B4E9",
+    "yellow": "#F0E442",
+    "black": "#222222",
+    "gray": "#888888",
+    "lightgray": "#D9D9D9",
+}
+
+
+def setup_ieee_style() -> None:
+    plt.rcParams.update(
+        {
+            "font.family": "serif",
+            "font.serif": ["DejaVu Serif", "Times New Roman", "Times"],
+            "font.size": 9,
+            "axes.titlesize": 10,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 9,
+            "xtick.labelsize": 8,
+            "ytick.labelsize": 8,
+            "legend.fontsize": 8,
+            "legend.framealpha": 0.92,
+            "axes.grid": True,
+            "grid.linestyle": "--",
+            "grid.alpha": 0.35,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "figure.dpi": 150,
+            "savefig.dpi": 300,
+            "savefig.bbox": "tight",
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
+        }
+    )
+
+
+def read_csv_rows(path: Path) -> List[Dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open("r", newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def save_figure(fig: plt.Figure, fig_dir: Path, stem: str) -> None:
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    png_path = fig_dir / f"{stem}.png"
+    pdf_path = fig_dir / f"{stem}.pdf"
+    fig.savefig(png_path, dpi=300)
+    fig.savefig(pdf_path)
+    plt.close(fig)
+    print(f"  [OK] {png_path} + {pdf_path}")
+
+
+# ==============================================================================
+# Fig. 1: Multicore (1, 2, 4, 8 cores) vs Baseline Single-Core
+# ==============================================================================
+def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
+    exp1 = read_csv_rows(results_dir / "exp1_multicore_sched.csv")
+    base = read_csv_rows(results_dir / "baseline_summary.csv")
+    if not exp1:
+        print("  [SKIP] fig1: exp1_multicore_sched.csv ausente.")
+        return
+
+    cores_vals = [1, 2, 4, 8]
+    series_defs = [
+        ("FCFS", "NON_PREEMPTIVE", "FCFS (NP)", COLORS["blue"], "o", "-"),
+        ("SJN", "NON_PREEMPTIVE", "SJN (NP)", COLORS["green"], "s", "--"),
+        ("RR", "PREEMPTIVE", "RR (Preempt., Q=15)", COLORS["vermilion"], "^", "-"),
+        ("PRIORITY", "PREEMPTIVE", "Prioridade (Aging)", COLORS["purple"], "D", "-."),
+    ]
+
+    lookup: Dict[Tuple[int, str, str], Dict[str, str]] = {}
+    for r in exp1:
+        lookup[(int(r["cores"]), r["policy"], r["mode"])] = r
+
+    base_makespan = float(base[0]["makespan"]) if base else None
+    base_tp = float(base[0]["throughput_per_1000_cycles"]) if base else None
+
+    fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.4))
+
+    # (a) Makespan vs Cores (+ linha do Baseline Single-Core)
+    ax = axes[0]
+    for pol, mode, label, col, mk, ls in series_defs:
+        ys = [float(lookup[(c, pol, mode)]["makespan"]) for c in cores_vals if (c, pol, mode) in lookup]
+        xs = [c for c in cores_vals if (c, pol, mode) in lookup]
+        ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
+    if base_makespan is not None:
+        ax.axhline(
+            base_makespan,
+            color=COLORS["black"],
+            linestyle=":",
+            linewidth=1.5,
+            label=f"Baseline 1-core ({int(base_makespan)})",
+        )
+    ax.set_title("(a) Makespan vs. Núcleos")
+    ax.set_xlabel("Número de Núcleos (n)")
+    ax.set_ylabel("Makespan (ciclos)")
+    ax.set_xticks(cores_vals)
+    ax.legend(loc="upper right", fontsize=7.2)
+
+    # (b) Speedup Real vs Ideal vs Lei de Amdahl
+    ax = axes[1]
+    ax.plot(cores_vals, cores_vals, color=COLORS["gray"], linestyle="--", linewidth=1.2, label="Speedup Ideal (S = n)")
+
+    # Ajuste empírico da fração paralela p de Amdahl usando RR em n=8
+    if (1, "RR", "PREEMPTIVE") in lookup and (8, "RR", "PREEMPTIVE") in lookup:
+        s8 = float(lookup[(1, "RR", "PREEMPTIVE")]["makespan"]) / float(lookup[(8, "RR", "PREEMPTIVE")]["makespan"])
+        # S(n) = 1 / ((1-p) + p/n) => (1/S - 1) = p*(1/n - 1) => p = (1 - 1/S)/(1 - 1/n)
+        p_est = max(0.0, min(0.999, (1.0 - 1.0 / s8) / (1.0 - 1.0 / 8.0)))
+        n_smooth = np.linspace(1, 8, 100)
+        amdahl = 1.0 / ((1.0 - p_est) + p_est / n_smooth)
+        ax.plot(
+            n_smooth,
+            amdahl,
+            color=COLORS["black"],
+            linestyle=":",
+            linewidth=1.5,
+            label=f"Lei de Amdahl (p={p_est:.2f})",
+        )
+
+    for pol, mode, label, col, mk, ls in series_defs:
+        if (1, pol, mode) not in lookup:
+            continue
+        t1 = float(lookup[(1, pol, mode)]["makespan"])
+        xs = [c for c in cores_vals if (c, pol, mode) in lookup]
+        sp = [t1 / float(lookup[(c, pol, mode)]["makespan"]) for c in xs]
+        ax.plot(xs, sp, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
+
+    ax.set_title("(b) Speedup Multicore vs. Amdahl")
+    ax.set_xlabel("Número de Núcleos (n)")
+    ax.set_ylabel("Speedup S(n) = T(1) / T(n)")
+    ax.set_xticks(cores_vals)
+    ax.set_ylim(0.5, 8.5)
+    ax.legend(loc="upper left", fontsize=7.0)
+
+    # (c) Throughput Global (processos / 1000 ciclos)
+    ax = axes[2]
+    for pol, mode, label, col, mk, ls in series_defs:
+        xs = [c for c in cores_vals if (c, pol, mode) in lookup]
+        ys = [float(lookup[(c, pol, mode)]["throughput_per_1000_cycles"]) for c in xs]
+        ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
+    if base_tp is not None:
+        ax.axhline(
+            base_tp,
+            color=COLORS["black"],
+            linestyle=":",
+            linewidth=1.5,
+            label=f"Baseline 1-core ({base_tp:.2f})",
+        )
+    ax.set_title("(c) Throughput Global")
+    ax.set_xlabel("Número de Núcleos (n)")
+    ax.set_ylabel("Processos / 1.000 ciclos")
+    ax.set_xticks(cores_vals)
+    ax.legend(loc="upper left", fontsize=7.2)
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig1_multicore_vs_baseline")
+
+
+# ==============================================================================
+# Fig. 2: 4 Politicas x 2 Modos em 4 Nucleos (AWT e ATT)
+# ==============================================================================
+def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
+    exp1 = read_csv_rows(results_dir / "exp1_multicore_sched.csv")
+    if not exp1:
+        print("  [SKIP] fig2: exp1_multicore_sched.csv ausente.")
+        return
+
+    rows_4 = {(r["policy"], r["mode"]): r for r in exp1 if int(r["cores"]) == 4}
+    policies = ["FCFS", "SJN", "RR", "PRIORITY"]
+    labels = ["FCFS", "SJN / SRTN", "Round Robin", "Prioridade"]
+
+    awt_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
+    awt_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
+    att_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
+    att_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
+
+    x = np.arange(len(policies))
+    width = 0.36
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6))
+
+    for ax, np_vals, pr_vals, title, ylabel in [
+        (axes[0], awt_np, awt_pr, "(a) Tempo Médio de Espera (AWT) — 4 Núcleos", "Tempo Médio de Espera (ciclos)"),
+        (axes[1], att_np, att_pr, "(b) Tempo Médio de Retorno (ATT) — 4 Núcleos", "Tempo Médio de Retorno (ciclos)"),
+    ]:
+        b1 = ax.bar(x - width / 2, np_vals, width, label="Não Preemptivo", color=COLORS["blue"], edgecolor="black", linewidth=0.5)
+        b2 = ax.bar(x + width / 2, pr_vals, width, label="Preemptivo (Q=15)", color=COLORS["vermilion"], edgecolor="black", linewidth=0.5, hatch="//")
+        ax.set_title(title)
+        ax.set_ylabel(ylabel)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        ax.legend(loc="upper right")
+
+        max_v = max(np_vals + pr_vals) if (np_vals + pr_vals) else 1.0
+        ax.set_ylim(0, max_v * 1.18)
+
+        for bars in (b1, b2):
+            for bar in bars:
+                h = bar.get_height()
+                ax.annotate(
+                    f"{h:.0f}",
+                    xy=(bar.get_x() + bar.get_width() / 2, h),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.5,
+                )
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig2_schedulers_comparison")
+
+
+# ==============================================================================
+# Fig. 3: Utilizacao Media da CPU e Eficiencia por Nucleo (Barras Empilhadas)
+# ==============================================================================
+def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
+    rr_cores = read_csv_rows(results_dir / "gantt" / "rr_4cores" / "cores.csv")
+    tight_cores = read_csv_rows(results_dir / "gantt" / "rr_4cores_tightmem" / "cores.csv")
+    exp1 = read_csv_rows(results_dir / "exp1_multicore_sched.csv")
+
+    if not rr_cores and not exp1:
+        print("  [SKIP] fig3: dados de cores.csv e exp1 ausentes.")
+        return
+
+    fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.7))
+
+    # (a) Decomposição empilhada por núcleo (RR 4 cores: 64 frames vs 16 frames se disponível)
+    ax = axes[0]
+    plot_sets = []
+    if rr_cores:
+        for r in rr_cores:
+            plot_sets.append((f"C{r['core_id']}\n(64f)", r))
+    if tight_cores:
+        for r in tight_cores:
+            plot_sets.append((f"C{r['core_id']}\n(16f)", r))
+
+    if plot_sets:
+        x = np.arange(len(plot_sets))
+        busy_pct, stall_pct, cs_pct, idle_pct = [], [], [], []
+        for _, r in plot_sets:
+            b = float(r["busy_cycles"])
+            st = float(r["mem_stall_cycles"])
+            cs = float(r["ctx_switch_cycles"])
+            idl = float(r["idle_cycles"])
+            tot = max(1.0, b + st + cs + idl)
+            busy_pct.append(100.0 * b / tot)
+            stall_pct.append(100.0 * st / tot)
+            cs_pct.append(100.0 * cs / tot)
+            idle_pct.append(100.0 * idl / tot)
+
+        busy_arr = np.array(busy_pct)
+        stall_arr = np.array(stall_pct)
+        cs_arr = np.array(cs_pct)
+        idle_arr = np.array(idle_pct)
+
+        ax.bar(x, busy_arr, color=COLORS["green"], edgecolor="black", linewidth=0.4, label="Execução Útil (Busy)")
+        ax.bar(x, stall_arr, bottom=busy_arr, color=COLORS["orange"], edgecolor="black", linewidth=0.4, label="Stall Memória (PF/WB)")
+        ax.bar(x, cs_arr, bottom=busy_arr + stall_arr, color=COLORS["vermilion"], edgecolor="black", linewidth=0.4, label="Troca de Contexto (CS)")
+        ax.bar(x, idle_arr, bottom=busy_arr + stall_arr + cs_arr, color=COLORS["lightgray"], edgecolor="black", linewidth=0.4, label="Ocioso (Idle)")
+
+        if rr_cores and tight_cores:
+            ax.axvline(len(rr_cores) - 0.5, color=COLORS["black"], linestyle="--", linewidth=1.0)
+        ax.set_xticks(x)
+        ax.set_xticklabels([lbl for lbl, _ in plot_sets], fontsize=7.5)
+        ax.set_ylim(0, 108)
+        ax.set_ylabel("Fração do Makespan (%)")
+        ax.set_title("(a) Decomposição por Núcleo (RR Preempt., Q=15)")
+        ax.legend(loc="lower center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, 0.01))
+
+    # (b) Utilização Total vs Eficiência Útil por número de núcleos
+    ax = axes[1]
+    if exp1:
+        cores_vals = [1, 2, 4, 8]
+        lookup = {(int(r["cores"]), r["policy"], r["mode"]): r for r in exp1}
+        x = np.arange(len(cores_vals))
+        w = 0.25
+
+        util_rr = [float(lookup[(c, "RR", "PREEMPTIVE")]["avg_cpu_utilization"]) for c in cores_vals]
+        eff_rr = [float(lookup[(c, "RR", "PREEMPTIVE")]["avg_useful_efficiency"]) for c in cores_vals]
+        eff_fcfs = [float(lookup[(c, "FCFS", "NON_PREEMPTIVE")]["avg_useful_efficiency"]) for c in cores_vals]
+
+        ax.bar(x - w, util_rr, w, color=COLORS["blue"], edgecolor="black", linewidth=0.5, label="Utilização CPU (RR Preempt.)")
+        ax.bar(x, eff_rr, w, color=COLORS["green"], edgecolor="black", linewidth=0.5, label="Eficiência Útil (RR Preempt.)")
+        ax.bar(x + w, eff_fcfs, w, color=COLORS["sky"], edgecolor="black", linewidth=0.5, hatch="//", label="Eficiência Útil (FCFS NP)")
+
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{c} core{'s' if c > 1 else ''}" for c in cores_vals])
+        ax.set_ylim(0, 112)
+        ax.set_ylabel("Percentual (%)")
+        ax.set_title("(b) Utilização Média vs. Eficiência Útil")
+        ax.legend(loc="lower left", fontsize=7.5)
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig3_cpu_util_efficiency")
+
+
+# ==============================================================================
+# Fig. 4: Sensibilidade ao Quantum (Q = 5..100)
+# ==============================================================================
+def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
+    rows = read_csv_rows(results_dir / "exp2_quantum.csv")
+    if not rows:
+        print("  [SKIP] fig4: exp2_quantum.csv ausente.")
+        return
+
+    rr_rows = sorted([r for r in rows if r["policy"] == "RR"], key=lambda r: int(r["quantum"]))
+    pr_rows = sorted([r for r in rows if r["policy"] == "PRIORITY"], key=lambda r: int(r["quantum"]))
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 3.6))
+
+    # (a) Turnaround & Waiting Time vs Quantum
+    ax = axes[0]
+    if rr_rows:
+        q_rr = [int(r["quantum"]) for r in rr_rows]
+        ax.plot(q_rr, [float(r["avg_turnaround_time"]) for r in rr_rows], marker="o", color=COLORS["blue"], linewidth=1.7, label="RR — ATT (Retorno)")
+        ax.plot(q_rr, [float(r["avg_waiting_time"]) for r in rr_rows], marker="s", linestyle="--", color=COLORS["sky"], linewidth=1.6, label="RR — AWT (Espera)")
+    if pr_rows:
+        q_pr = [int(r["quantum"]) for r in pr_rows]
+        ax.plot(q_pr, [float(r["avg_turnaround_time"]) for r in pr_rows], marker="^", color=COLORS["vermilion"], linewidth=1.7, label="Prioridade — ATT (Retorno)")
+        ax.plot(q_pr, [float(r["avg_waiting_time"]) for r in pr_rows], marker="D", linestyle="--", color=COLORS["orange"], linewidth=1.6, label="Prioridade — AWT (Espera)")
+
+    ax.set_title("(a) Tempos Médios vs. Quantum Q (4 Núcleos)")
+    ax.set_xlabel("Quantum Q (ciclos)")
+    ax.set_ylabel("Tempo Médio (ciclos)")
+    ax.set_xscale("log")
+    ax.set_xticks([5, 10, 15, 25, 50, 100])
+    ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    ax.legend(loc="best", fontsize=7.5)
+
+    # (b) Trocas de Contexto e Eficiência Útil vs Quantum
+    ax = axes[1]
+    ax2 = ax.twinx()
+    ax2.spines["top"].set_visible(False)
+
+    lines_l, lines_r = [], []
+    if rr_rows:
+        q_rr = [int(r["quantum"]) for r in rr_rows]
+        lines_l += ax.plot(q_rr, [int(r["total_context_switches"]) for r in rr_rows], marker="o", color=COLORS["vermilion"], linewidth=1.8, label="RR — Trocas de Contexto")
+        lines_r += ax2.plot(q_rr, [float(r["avg_useful_efficiency"]) for r in rr_rows], marker="s", linestyle=":", color=COLORS["green"], linewidth=1.8, label="RR — Eficiência Útil (%)")
+    if pr_rows:
+        q_pr = [int(r["quantum"]) for r in pr_rows]
+        lines_l += ax.plot(q_pr, [int(r["total_context_switches"]) for r in pr_rows], marker="^", linestyle="--", color=COLORS["purple"], linewidth=1.6, label="Prioridade — Trocas de Contexto")
+
+    ax.set_title("(b) Overhead de Trocas de Contexto vs. Quantum Q")
+    ax.set_xlabel("Quantum Q (ciclos)")
+    ax.set_ylabel("Total de Trocas de Contexto", color=COLORS["vermilion"])
+    ax2.set_ylabel("Eficiência Útil Média (%)", color=COLORS["green"])
+    ax.set_xscale("log")
+    ax.set_xticks([5, 10, 15, 25, 50, 100])
+    ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+
+    all_lines = lines_l + lines_r
+    ax.legend(all_lines, [l.get_label() for l in all_lines], loc="center right", fontsize=7.5)
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig4_quantum_sensitivity")
+
+
+# ==============================================================================
+# Fig. 5: Politicas de Memoria (FIFO vs LRU vs Clock) + Anomalia de Belady
+# ==============================================================================
+def plot_fig5_memory_policies_belady(results_dir: Path, fig_dir: Path) -> None:
+    mem_rows = read_csv_rows(results_dir / "exp3_memory.csv")
+    belady_rows = read_csv_rows(results_dir / "exp3_belady.csv")
+    if not mem_rows:
+        print("  [SKIP] fig5: exp3_memory.csv ausente.")
+        return
+
+    rr_mem = [r for r in mem_rows if r["policy"] == "RR"]
+    has_belady = len(belady_rows) > 0
+    ncols = 3 if has_belady else 2
+    fig, axes = plt.subplots(1, ncols, figsize=(11.4 if has_belady else 9.0, 3.6))
+
+    pol_styles = [
+        ("FIFO", COLORS["vermilion"], "o", "-"),
+        ("LRU", COLORS["blue"], "s", "-"),
+        ("CLOCK", COLORS["green"], "^", "--"),
+    ]
+
+    # (a) Page Faults vs Quadros Físicos
+    ax = axes[0]
+    for mpol, col, mk, ls in pol_styles:
+        sub = sorted([r for r in rr_mem if r["mem_policy"] == mpol], key=lambda r: int(r["frames"]))
+        xs = [int(r["frames"]) for r in sub]
+        ys = [int(r["page_faults"]) for r in sub]
+        ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.8, markersize=5, label=mpol)
+    ax.set_title("(a) Page Faults vs. Quadros (4 Cores, RR)")
+    ax.set_xlabel("Quadros Físicos no Pool (M)")
+    ax.set_ylabel("Total de Page Faults")
+    ax.set_xticks([8, 12, 16, 24, 32, 48, 64])
+    ax.legend(loc="upper right")
+
+    # (b) Page Hit Rate (%) vs Quadros Físicos
+    ax = axes[1]
+    for mpol, col, mk, ls in pol_styles:
+        sub = sorted([r for r in rr_mem if r["mem_policy"] == mpol], key=lambda r: int(r["frames"]))
+        xs = [int(r["frames"]) for r in sub]
+        ys = [float(r["page_hit_rate_pct"]) for r in sub]
+        ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.8, markersize=5, label=mpol)
+    ax.set_title("(b) Taxa de Acerto (Hit Rate) vs. Quadros")
+    ax.set_xlabel("Quadros Físicos no Pool (M)")
+    ax.set_ylabel("Page Hit Rate (%)")
+    ax.set_xticks([8, 12, 16, 24, 32, 48, 64])
+    ax.legend(loc="lower right")
+
+    # (c) Anomalia de Belady (FIFO vs LRU vs Clock)
+    if has_belady:
+        ax = axes[2]
+        for mpol, col, mk, ls in pol_styles:
+            sub = sorted([r for r in belady_rows if r["mem_policy"] == mpol], key=lambda r: int(r["frames"]))
+            xs = [int(r["frames"]) for r in sub]
+            ys = [int(r["page_faults"]) for r in sub]
+            ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.8, markersize=5, label=mpol)
+            # Destaca salto anômalo no FIFO (faults(M+1) > faults(M))
+            if mpol == "FIFO":
+                for i in range(len(xs) - 1):
+                    if ys[i + 1] > ys[i]:
+                        ax.annotate(
+                            f"Belady!\n({xs[i]}→{xs[i+1]}f: {ys[i]}→{ys[i+1]})",
+                            xy=(xs[i + 1], ys[i + 1]),
+                            xytext=(xs[i + 1] + 0.35, ys[i + 1] + max(1, (max(ys) - min(ys)) * 0.12)),
+                            arrowprops={"arrowstyle": "->", "color": COLORS["vermilion"], "lw": 1.2},
+                            fontsize=7.2,
+                            color=COLORS["vermilion"],
+                            fontweight="bold",
+                        )
+                        break
+
+        ax.set_title("(c) Anomalia de Belady (FIFO vs. LRU/Clock)")
+        ax.set_xlabel("Quadros Físicos (M)")
+        ax.set_ylabel("Page Faults")
+        ax.set_xticks(sorted({int(r["frames"]) for r in belady_rows}))
+        ax.legend(loc="upper right")
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig5_memory_policies_belady")
+
+
+# ==============================================================================
+# Fig. 6: Diagrama de Gantt em 4 Nucleos (FCFS vs SJN vs RR)
+# ==============================================================================
+def compress_timeline(timeline_rows: List[Dict[str, str]]) -> Tuple[Dict[int, List[Tuple[int, int, int, str]]], int]:
+    """Comprime eventos ciclo-a-ciclo em segmentos contíguos (start, dur, pid, state) por core."""
+    by_core: Dict[int, List[Tuple[int, int, str]]] = {}
+    max_cycle = 0
+    for r in timeline_rows:
+        cyc = int(r["cycle"])
+        cid = int(r["core_id"])
+        pid = int(r["pid"])
+        st = r["state"]
+        max_cycle = max(max_cycle, cyc)
+        by_core.setdefault(cid, []).append((cyc, pid, st))
+
+    segments: Dict[int, List[Tuple[int, int, int, str]]] = {}
+    for cid, events in by_core.items():
+        events.sort(key=lambda t: t[0])
+        segs: List[Tuple[int, int, int, str]] = []
+        for cyc, pid, st in events:
+            if segs and segs[-1][2] == pid and segs[-1][3] == st and (segs[-1][0] + segs[-1][1] == cyc):
+                s0, dur, p0, st0 = segs[-1]
+                segs[-1] = (s0, dur + 1, p0, st0)
+            else:
+                segs.append((cyc - 1, 1, pid, st))
+        segments[cid] = segs
+    return segments, max_cycle
+
+
+def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
+    scenarios = [
+        ("fcfs_4cores", "(a) FCFS Não Preemptivo — Efeito Comboio (jobs longos bloqueiam curtos)"),
+        ("sjn_4cores", "(b) SJN Não Preemptivo — Jobs curtos executam primeiro"),
+        ("rr_4cores", "(c) Round Robin Preemptivo (Q=15) — Compartilhamento justo com trocas de contexto"),
+    ]
+
+    loaded = []
+    global_max_cycle = 0
+    for folder, title in scenarios:
+        tl_path = results_dir / "gantt" / folder / "timeline.csv"
+        rows = read_csv_rows(tl_path)
+        if not rows:
+            print(f"  [SKIP] fig6: {tl_path} ausente.")
+            return
+        segs, max_c = compress_timeline(rows)
+        global_max_cycle = max(global_max_cycle, max_c)
+        loaded.append((title, segs, max_c))
+
+    # Mapa de cores por PID (1..16) usando tab20
+    cmap = plt.get_cmap("tab20")
+    pid_colors = {pid: cmap((pid - 1) % 20) for pid in range(1, 21)}
+
+    fig, axes = plt.subplots(3, 1, figsize=(10.5, 6.8), sharex=True)
+
+    for ax, (title, segs, max_c) in zip(axes, loaded):
+        core_ids = sorted(segs.keys())
+        for cid in core_ids:
+            y_pos = cid * 10
+            for start, dur, pid, st in segs[cid]:
+                if st == "IDLE":
+                    continue
+                elif st == "CONTEXT_SWITCH":
+                    ax.broken_barh([(start, dur)], (y_pos + 1.5, 7.0), facecolors="#444444", edgecolors="none")
+                elif st == "MEM_STALL":
+                    ax.broken_barh([(start, dur)], (y_pos + 1.5, 7.0), facecolors="#FFB000", edgecolors="none", hatch="///")
+                else:  # RUNNING
+                    color = pid_colors.get(pid, COLORS["blue"])
+                    ax.broken_barh([(start, dur)], (y_pos + 1.0, 8.0), facecolors=color, edgecolors="black", linewidth=0.25)
+                    if dur >= max(18, global_max_cycle * 0.025):
+                        ax.text(
+                            start + dur / 2.0,
+                            y_pos + 5.0,
+                            f"P{pid}",
+                            ha="center",
+                            va="center",
+                            fontsize=6.5,
+                            color="black",
+                            fontweight="bold",
+                        )
+
+        ax.set_yticks([cid * 10 + 5 for cid in core_ids])
+        ax.set_yticklabels([f"Core {cid}" for cid in core_ids])
+        ax.set_ylim(0, len(core_ids) * 10 + 2)
+        ax.set_xlim(0, global_max_cycle * 1.02)
+        ax.set_title(f"{title}  [Makespan = {max_c} ciclos]", fontsize=9.2)
+        ax.grid(True, axis="x", linestyle="--", alpha=0.35)
+        ax.grid(False, axis="y")
+
+    axes[-1].set_xlabel("Tempo de Simulação (ciclos globais)")
+
+    # Legenda compacta dos estados especiais
+    legend_handles = [
+        mpatches.Patch(facecolor=pid_colors[1], edgecolor="black", label="RUNNING (cor por PID P1..P16)"),
+        mpatches.Patch(facecolor="#FFB000", hatch="///", edgecolor="black", label="MEM_STALL (Page Fault / WB)"),
+        mpatches.Patch(facecolor="#444444", edgecolor="black", label="CONTEXT_SWITCH (4 ciclos)"),
+    ]
+    axes[0].legend(handles=legend_handles, loc="upper right", fontsize=7.5, ncol=3)
+
+    fig.tight_layout()
+    save_figure(fig, fig_dir, "fig6_gantt_4cores")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Gera os 6 graficos IEEE a partir dos CSVs de experimentos.")
+    parser.add_argument("--results", type=Path, default=Path("results"), help="Diretorio com os CSVs")
+    parser.add_argument("--fig-dir", type=Path, default=Path("results/figures"), help="Diretorio de saida das figuras")
+    args = parser.parse_args()
+
+    setup_ieee_style()
+    print(f"Gerando figuras IEEE em {args.fig_dir}/...")
+    plot_fig1_multicore_vs_baseline(args.results, args.fig_dir)
+    plot_fig2_schedulers_comparison(args.results, args.fig_dir)
+    plot_fig3_cpu_util_efficiency(args.results, args.fig_dir)
+    plot_fig4_quantum_sensitivity(args.results, args.fig_dir)
+    plot_fig5_memory_policies_belady(args.results, args.fig_dir)
+    plot_fig6_gantt_4cores(args.results, args.fig_dir)
+    print("Concluido!")
+
+
+if __name__ == "__main__":
+    main()

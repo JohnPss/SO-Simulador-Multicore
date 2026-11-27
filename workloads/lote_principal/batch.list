@@ -1,0 +1,18 @@
+# Lote Experimental Principal — 16 Workloads (4 perfis x 4 jobs)
+# Ordem estrategica: longos CPU-bound primeiro para evidenciar efeito comboio no FCFS vs SJN
+job08_long_cpu_ultra.txt
+job05_long_cpu_heavy.txt
+job06_long_cpu_srtn.txt
+job07_long_cpu_bitmix.txt
+job16_mem_stream_heavy.txt
+job13_mem_stream_8p.txt
+job01_short_arith.txt
+job02_short_logic.txt
+job03_short_diff.txt
+job04_short_accum.txt
+job09_mem_local_a.txt
+job10_mem_local_b.txt
+job11_mem_local_c.txt
+job12_mem_local_d.txt
+job14_mem_stream_9p.txt
+job15_mem_stream_10p.txt
