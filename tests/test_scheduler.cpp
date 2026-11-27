@@ -455,13 +455,14 @@ void testPriorityPreemptiveAgingEnabled() {
     }
     CHECK(starving.effectivePriority == MIN_PRIORITY);
 
-    // Ao competir com outro processo de prioridade base 2, o faminto promovido vence no dequeue
+    // Ao competir com outro processo de prioridade base 2, o faminto promovido vence no dequeue.
+    // A prioridade efetiva promovida é mantida durante o quantum atribuído (evitando
+    // re-preempção imediata de 0 instruções) e resetada pelo Core na preempção/fim do quantum.
     ProcessControlBlock normalPrio2 = makePcb(3, 2, 20, 20, kQuantum);
     sched.enqueue(&normalPrio2);
     ProcessControlBlock* chosen = sched.dequeue();
     CHECK(chosen == &starving);
-    CHECK(chosen->effectivePriority == chosen->priority);
-    CHECK(chosen->waitingSinceAging == 0u);
+    CHECK(chosen->effectivePriority == MIN_PRIORITY);
 
     ++g_testsPassed;
     std::cout << "[OK] testPriorityPreemptiveAgingEnabled\n";

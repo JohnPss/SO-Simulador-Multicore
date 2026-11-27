@@ -408,6 +408,7 @@ def main() -> None:
     if not args.sim.exists():
         print(f"Erro: executavel nao encontrado em {args.sim}. Compile com 'make' primeiro.", file=sys.stderr)
         sys.exit(1)
+    args.sim = args.sim.resolve()
     if not args.batch.exists():
         print(f"Erro: manifesto de lote nao encontrado em {args.batch}.", file=sys.stderr)
         sys.exit(1)

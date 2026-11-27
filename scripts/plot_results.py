@@ -142,11 +142,11 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
     ax = axes[1]
     ax.plot(cores_vals, cores_vals, color=COLORS["gray"], linestyle="--", linewidth=1.2, label="Speedup Ideal (S = n)")
 
-    # Ajuste empírico da fração paralela p de Amdahl usando RR em n=8
-    if (1, "RR", "PREEMPTIVE") in lookup and (8, "RR", "PREEMPTIVE") in lookup:
-        s8 = float(lookup[(1, "RR", "PREEMPTIVE")]["makespan"]) / float(lookup[(8, "RR", "PREEMPTIVE")]["makespan"])
+    # Ajuste empírico da fração paralela p de Amdahl usando FCFS (NP) em n=8
+    if (1, "FCFS", "NON_PREEMPTIVE") in lookup and (8, "FCFS", "NON_PREEMPTIVE") in lookup:
+        s8 = float(lookup[(1, "FCFS", "NON_PREEMPTIVE")]["makespan"]) / float(lookup[(8, "FCFS", "NON_PREEMPTIVE")]["makespan"])
         # S(n) = 1 / ((1-p) + p/n) => (1/S - 1) = p*(1/n - 1) => p = (1 - 1/S)/(1 - 1/n)
-        p_est = max(0.0, min(0.999, (1.0 - 1.0 / s8) / (1.0 - 1.0 / 8.0)))
+        p_est = max(0.0, min(0.995, (1.0 - 1.0 / s8) / (1.0 - 1.0 / 8.0)))
         n_smooth = np.linspace(1, 8, 100)
         amdahl = 1.0 / ((1.0 - p_est) + p_est / n_smooth)
         ax.plot(
@@ -158,20 +158,23 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
             label=f"Lei de Amdahl (p={p_est:.2f})",
         )
 
+    max_sp = 8.0
     for pol, mode, label, col, mk, ls in series_defs:
         if (1, pol, mode) not in lookup:
             continue
         t1 = float(lookup[(1, pol, mode)]["makespan"])
         xs = [c for c in cores_vals if (c, pol, mode) in lookup]
         sp = [t1 / float(lookup[(c, pol, mode)]["makespan"]) for c in xs]
+        if sp:
+            max_sp = max(max_sp, max(sp))
         ax.plot(xs, sp, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
 
     ax.set_title("(b) Speedup Multicore vs. Amdahl")
     ax.set_xlabel("Número de Núcleos (n)")
     ax.set_ylabel("Speedup S(n) = T(1) / T(n)")
     ax.set_xticks(cores_vals)
-    ax.set_ylim(0.5, 8.5)
-    ax.legend(loc="upper left", fontsize=7.0)
+    ax.set_ylim(0.5, max_sp * 1.12)
+    ax.legend(loc="upper left", fontsize=6.8)
 
     # (c) Throughput Global (processos / 1000 ciclos)
     ax = axes[2]
@@ -233,7 +236,7 @@ def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
         ax.legend(loc="upper right")
 
         max_v = max(np_vals + pr_vals) if (np_vals + pr_vals) else 1.0
-        ax.set_ylim(0, max_v * 1.18)
+        ax.set_ylim(0, max_v * 1.32)
 
         for bars in (b1, b2):
             for bar in bars:
@@ -307,7 +310,7 @@ def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
         ax.set_ylim(0, 108)
         ax.set_ylabel("Fração do Makespan (%)")
         ax.set_title("(a) Decomposição por Núcleo (RR Preempt., Q=15)")
-        ax.legend(loc="lower center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, 0.01))
+        ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.18))
 
     # (b) Utilização Total vs Eficiência Útil por número de núcleos
     ax = axes[1]
@@ -330,7 +333,7 @@ def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
         ax.set_ylim(0, 112)
         ax.set_ylabel("Percentual (%)")
         ax.set_title("(b) Utilização Média vs. Eficiência Útil")
-        ax.legend(loc="lower left", fontsize=7.5)
+        ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.18))
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig3_cpu_util_efficiency")
@@ -367,7 +370,7 @@ def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
     ax.set_xscale("log")
     ax.set_xticks([5, 10, 15, 25, 50, 100])
     ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
-    ax.legend(loc="best", fontsize=7.5)
+    ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.20))
 
     # (b) Trocas de Contexto e Eficiência Útil vs Quantum
     ax = axes[1]
@@ -392,7 +395,7 @@ def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
     ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
 
     all_lines = lines_l + lines_r
-    ax.legend(all_lines, [l.get_label() for l in all_lines], loc="center right", fontsize=7.5)
+    ax.legend(all_lines, [l.get_label() for l in all_lines], loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.20))
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig4_quantum_sensitivity")
@@ -498,7 +501,7 @@ def compress_timeline(timeline_rows: List[Dict[str, str]]) -> Tuple[Dict[int, Li
         events.sort(key=lambda t: t[0])
         segs: List[Tuple[int, int, int, str]] = []
         for cyc, pid, st in events:
-            if segs and segs[-1][2] == pid and segs[-1][3] == st and (segs[-1][0] + segs[-1][1] == cyc):
+            if segs and segs[-1][2] == pid and segs[-1][3] == st and (segs[-1][0] + segs[-1][1] == cyc - 1):
                 s0, dur, p0, st0 = segs[-1]
                 segs[-1] = (s0, dur + 1, p0, st0)
             else:
@@ -545,8 +548,8 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
                     ax.broken_barh([(start, dur)], (y_pos + 1.5, 7.0), facecolors="#FFB000", edgecolors="none", hatch="///")
                 else:  # RUNNING
                     color = pid_colors.get(pid, COLORS["blue"])
-                    ax.broken_barh([(start, dur)], (y_pos + 1.0, 8.0), facecolors=color, edgecolors="black", linewidth=0.25)
-                    if dur >= max(18, global_max_cycle * 0.025):
+                    ax.broken_barh([(start, dur)], (y_pos + 1.0, 8.0), facecolors=color, edgecolors="white", linewidth=0.35)
+                    if dur >= max(35, global_max_cycle * 0.028):
                         ax.text(
                             start + dur / 2.0,
                             y_pos + 5.0,
@@ -556,6 +559,7 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
                             fontsize=6.5,
                             color="black",
                             fontweight="bold",
+                            bbox={"boxstyle": "round,pad=0.12", "facecolor": "white", "alpha": 0.72, "edgecolor": "none"},
                         )
 
         ax.set_yticks([cid * 10 + 5 for cid in core_ids])
@@ -568,15 +572,15 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
 
     axes[-1].set_xlabel("Tempo de Simulação (ciclos globais)")
 
-    # Legenda compacta dos estados especiais
+    # Legenda compacta dos estados especiais acima dos painéis
     legend_handles = [
         mpatches.Patch(facecolor=pid_colors[1], edgecolor="black", label="RUNNING (cor por PID P1..P16)"),
         mpatches.Patch(facecolor="#FFB000", hatch="///", edgecolor="black", label="MEM_STALL (Page Fault / WB)"),
         mpatches.Patch(facecolor="#444444", edgecolor="black", label="CONTEXT_SWITCH (4 ciclos)"),
     ]
-    axes[0].legend(handles=legend_handles, loc="upper right", fontsize=7.5, ncol=3)
+    fig.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, 1.02), fontsize=8.0, ncol=3, frameon=True)
 
-    fig.tight_layout()
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
     save_figure(fig, fig_dir, "fig6_gantt_4cores")
 
 
