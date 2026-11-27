@@ -1,0 +1,17 @@
+job_id,job_name,instructions_executed,ram_accesses,disk_accesses,clock_total,seq_waiting_cycles,seq_turnaround_cycles
+1,job08_long_cpu_ultra.txt,416,423,1,473,0,473
+2,job05_long_cpu_heavy.txt,395,402,1,452,473,925
+3,job06_long_cpu_srtn.txt,346,353,1,403,925,1328
+4,job07_long_cpu_bitmix.txt,276,283,1,333,1328,1661
+5,job16_mem_stream_heavy.txt,223,328,1,378,1661,2039
+6,job13_mem_stream_8p.txt,148,217,1,267,2039,2306
+7,job01_short_arith.txt,25,32,1,82,2306,2388
+8,job02_short_logic.txt,34,41,1,91,2388,2479
+9,job03_short_diff.txt,40,47,1,97,2479,2576
+10,job04_short_accum.txt,40,47,1,97,2576,2673
+11,job09_mem_local_a.txt,158,253,1,303,2673,2976
+12,job10_mem_local_b.txt,183,293,1,343,2976,3319
+13,job11_mem_local_c.txt,133,213,1,263,3319,3582
+14,job12_mem_local_d.txt,208,333,1,383,3582,3965
+15,job14_mem_stream_9p.txt,164,241,1,291,3965,4256
+16,job15_mem_stream_10p.txt,137,202,1,252,4256,4508

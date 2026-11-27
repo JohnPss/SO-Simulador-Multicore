@@ -1,0 +1,2 @@
+num_processes,makespan,makespan_ram_only,total_instructions,total_ram_accesses,total_disk_accesses,avg_waiting_time,avg_turnaround_time,avg_waiting_time_ram_only,avg_turnaround_time_ram_only,throughput_per_1000_cycles,global_ipc
+16,4508,3708,2926,3708,16,2309.1250,2590.8750,1934.1250,2165.8750,3.5492,0.6491

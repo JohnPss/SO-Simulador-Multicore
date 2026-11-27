@@ -1,0 +1,5 @@
+core_id,busy_cycles,idle_cycles,ctx_switch_cycles,mem_stall_cycles,instructions_executed,context_switches,utilization_pct,useful_efficiency_pct,ipc
+0,971,108,12,400,737,3,92.7565,65.1241,0.4943
+1,959,0,12,520,770,3,100.0000,64.3192,0.5164
+2,903,96,12,480,732,3,93.5614,60.5634,0.4909
+3,875,24,12,580,687,3,98.3903,58.6854,0.4608

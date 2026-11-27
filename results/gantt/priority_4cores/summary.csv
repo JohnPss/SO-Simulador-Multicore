@@ -1,0 +1,2 @@
+cores,policy,mode,quantum,aging_enabled,aging_interval,cs_cost,mem_policy,frames,offset_bits,pf_cost,wb_cost,num_processes,makespan,total_instructions,avg_waiting_time,avg_turnaround_time,avg_response_time,avg_cpu_utilization,avg_useful_efficiency,throughput_per_1000_cycles,global_ipc,total_context_switches,total_migrations,page_hits,page_faults,page_hit_rate_pct,swap_outs,dirty_writebacks,jain_fairness
+4,PRIORITY,PREEMPTIVE,15,1,30,4,LRU,64,4,20,20,16,2455,2926,1155.9375,1756.1875,99.1250,97.8004,37.7597,6.5173,1.1919,204,156,3512,196,94.7141,97,58,0.9326

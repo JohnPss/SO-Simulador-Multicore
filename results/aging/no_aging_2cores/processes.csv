@@ -1,0 +1,17 @@
+pid,name,priority,estimated_burst,arrival_cycle,first_run_cycle,completion_cycle,waiting_time,turnaround_time,response_time,cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,context_switches,migrations,instructions_executed,page_hits,page_faults,swap_outs,dirty_writebacks,status,final_pc
+1,workloads/lote_principal/job08_long_cpu_ultra.txt,4,423,0,1704,2230,1747,2230,1704,423,40,20,5,2,416,421,2,0,0,OK,0x0003
+2,workloads/lote_principal/job05_long_cpu_heavy.txt,5,402,0,2234,3149,2603,3149,2234,402,40,104,26,22,395,400,2,0,0,OK,0x0003
+3,workloads/lote_principal/job06_long_cpu_srtn.txt,2,180,0,465,1315,838,1315,465,353,40,84,21,17,346,351,2,0,0,OK,0x0003
+4,workloads/lote_principal/job07_long_cpu_bitmix.txt,3,283,0,1275,1700,1357,1700,1275,283,40,20,5,2,276,281,2,0,0,OK,0x0003
+5,workloads/lote_principal/job16_mem_stream_heavy.txt,5,328,0,2263,3163,2471,3163,2263,328,280,84,21,16,223,314,14,0,0,OK,0x0003
+6,workloads/lote_principal/job13_mem_stream_8p.txt,1,217,0,0,461,20,461,0,217,220,4,1,0,148,206,11,0,0,OK,0x0003
+7,workloads/lote_principal/job01_short_arith.txt,1,32,0,0,159,79,159,0,32,40,8,2,2,25,30,2,0,0,OK,0x0003
+8,workloads/lote_principal/job02_short_logic.txt,2,41,0,485,731,638,731,485,41,40,12,3,1,34,39,2,0,0,OK,0x0003
+9,workloads/lote_principal/job03_short_diff.txt,3,47,0,1319,1473,1370,1473,1319,47,40,16,4,1,40,45,2,0,0,OK,0x0003
+10,workloads/lote_principal/job04_short_accum.txt,4,47,0,1717,1863,1760,1863,1717,47,40,16,4,1,40,45,2,0,0,OK,0x0003
+11,workloads/lote_principal/job09_mem_local_a.txt,1,253,0,59,481,60,481,59,253,160,8,2,0,158,245,8,0,0,OK,0x0003
+12,workloads/lote_principal/job10_mem_local_b.txt,2,293,0,524,1271,742,1271,524,293,160,76,19,14,183,285,8,0,0,OK,0x0003
+13,workloads/lote_principal/job11_mem_local_c.txt,3,213,0,1334,1713,1332,1713,1334,213,160,8,2,1,133,205,8,0,0,OK,0x0003
+14,workloads/lote_principal/job12_mem_local_d.txt,5,333,0,2293,3132,2547,3132,2293,333,160,92,23,17,208,325,8,0,0,OK,0x0003
+15,workloads/lote_principal/job14_mem_stream_9p.txt,2,241,0,544,1258,713,1258,544,241,240,64,16,14,164,229,12,0,0,OK,0x0003
+16,workloads/lote_principal/job15_mem_stream_10p.txt,4,202,0,1763,2259,1769,2259,1763,202,280,8,2,1,137,188,14,0,0,OK,0x0003
