@@ -1,9 +1,13 @@
 *.exe
 *.o
 *.out
+*.pyc
+__pycache__/
 /simulador
 .vscode/
 .idea/
 build/
 output.dat
 log/
+results/last_run/
+results/_tmp_run/

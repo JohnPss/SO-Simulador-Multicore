@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -422,6 +423,11 @@ def main() -> None:
     run_exp3_memory(args.sim, args.batch, args.out)
     run_exp3_belady(args.sim, args.belady, args.out)
     run_gantt_traces(args.sim, args.batch, args.out)
+
+    # Remove diretório temporário de execução intermediária para manter results/ limpo
+    tmp_run_dir = args.out / "_tmp_run"
+    if tmp_run_dir.exists():
+        shutil.rmtree(tmp_run_dir, ignore_errors=True)
 
     print("\nTodos os experimentos concluidos com sucesso!")
 
