@@ -122,7 +122,7 @@ cores,policy,mode,quantum,aging_enabled,aging_interval,cs_cost,mem_policy,frames
 *(Total: 30 colunas; booleanos como `0` ou `1`; strings canônicas `FCFS|SJN|RR|PRIORITY`, `NON_PREEMPTIVE|PREEMPTIVE`, `FIFO|LRU|CLOCK`.)*
 
 ### 4.2 `processes.csv` (1 linha por processo, ordenado por `pid`)
-Colunas exatas (22 colunas):
+Colunas exatas (30 colunas):
 ```csv
 pid,name,priority,estimated_burst,arrival_cycle,first_run_cycle,completion_cycle,waiting_time,turnaround_time,response_time,cpu_busy_cycles,mem_stall_cycles,ctx_switch_cycles,context_switches,migrations,instructions_executed,page_hits,page_faults,swap_outs,dirty_writebacks,status,final_pc,final_r0,final_r1,final_r2,final_r3,final_r4,final_r5,final_r6,final_r7
 ```
