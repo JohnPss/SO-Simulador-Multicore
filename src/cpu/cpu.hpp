@@ -1,11 +1,12 @@
 #ifndef CPU_HPP
 #define CPU_HPP
 
+#include "../defines.hpp"
+#include "../memory.hpp"
+#include "../memory/memory_bus.hpp"
+#include "control/control_unit.hpp"
 #include "registers/register_bank.hpp"
 #include "ula/ula.hpp"
-#include "control/control_unit.hpp"
-#include "../memory.hpp"
-#include "../defines.hpp"
 #include <cstdint>
 #include <iostream>
 #include <ostream>
@@ -15,15 +16,15 @@
  * @brief Unidade Central de Processamento (CPU)
  * ============================================================================
  * Atua como o núcleo integrador da arquitetura computacional simulada.
- * 
+ *
  * Responsabilidades:
  * 1. Integração Modular: possui o Banco de Registradores (RegisterBank),
- *    a ULA e a Unidade de Controle (ControlUnit), e os conecta entre si.
- * 2. Delegação do Ciclo de Instrução: a CPU não busca, decodifica nem executa
- *    instruções por conta própria — isso é responsabilidade exclusiva da UC.
- *    A CPU apenas aciona controlUnit.step(regBank, ula) a cada pulso de clock.
- * 3. Barramento de Memória: a leitura/escrita em RAM (LOAD/STORE) é feita
- *    pela UC através da interface mediadora LerMemoria/EscreverMemoria.
+ *    a ULA e a Unidade de Controle (ControlUnit).
+ * 2. Delegação do Ciclo de Instrução: aciona `controlUnit.step(...)`.
+ * 3. Suporte Dual (Legado + Multicore):
+ *    - `step()` mantém 100% de compatibilidade com o baseline single-core.
+ *    - `step(IMemoryBus&, pid, currentCycle)` opera com endereçamento lógico
+ *      via MMU, totalmente livre de estado global.
  */
 class CPU {
 private:
@@ -34,35 +35,45 @@ private:
 public:
     CPU();
 
-    /** Reinicia a CPU (zera registradores, aponta PC para a área inicial do job e limpa o HALT da UC) */
+    /** Reinicia a CPU (zera registradores, aponta PC para OS_RESERVED_MEM e limpa HALT). */
     void reset();
 
-    /** Define o valor do Program Counter */
+    /** Define o valor do Program Counter. */
     void setPC(uint16_t startAddress);
 
-    /** Retorna true se a UC já processou um HALT (job atual finalizado) */
+    /** Define explicitamente a flag de HALT (usado ao restaurar contexto de um PCB). */
+    void setHalted(bool halted);
+
+    /** Retorna true se a UC já processou um HALT (job atual finalizado). */
     bool isHalted() const;
 
     /**
-     * @brief step - Executa um ciclo completo de instrução.
-     * A CPU delega inteiramente o ciclo (Busca, Decodificação, Execução) à
-     * Unidade de Controle, fornecendo a ela o RegisterBank e a ULA.
+     * @brief Executa um ciclo completo de instrução — Modo Legado (baseline).
      * @throws std::runtime_error se a UC encontrar um opcode desconhecido.
      */
     void step();
 
-    /** Exibe o estado atual da CPU (PC, IR e registradores) em qualquer stream */
+    /**
+     * @brief Executa um ciclo completo de instrução — Modo Multicore (IMemoryBus).
+     * @param memBus       Interface de memória (MMU ou mock de teste).
+     * @param pid          Identificador do processo em execução neste núcleo.
+     * @param currentCycle Ciclo global atual da simulação.
+     * @return Estrutura StepResult com custos de ciclos, stalls e status.
+     */
+    StepResult step(IMemoryBus& memBus, int pid, uint64_t currentCycle);
+
+    /** Exibe o estado atual da CPU (PC, IR e registradores) em qualquer stream. */
     void imprimirEstado(std::ostream& out = std::cout) const;
 
-    /** Acesso ao Banco de Registradores */
+    /** Acesso ao Banco de Registradores. */
     RegisterBank& getRegisterBank();
     const RegisterBank& getRegisterBank() const;
 
-    /** Acesso à ULA */
+    /** Acesso à ULA. */
     ULA& getULA();
     const ULA& getULA() const;
 
-    /** Acesso à Unidade de Controle */
+    /** Acesso à Unidade de Controle. */
     ControlUnit& getControlUnit();
     const ControlUnit& getControlUnit() const;
 };

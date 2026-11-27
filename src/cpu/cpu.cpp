@@ -10,12 +10,16 @@ CPU::CPU() {
 
 void CPU::reset() {
     regBank.reset();
-    regBank.setPC(OS_RESERVED_MEM); // Inicia apontando para o início da área do job na RAM
+    regBank.setPC(OS_RESERVED_MEM); // Inicia apontando para a área do job no modo legado
     controlUnit.reset();            // Limpa a flag de HALT da UC
 }
 
 void CPU::setPC(uint16_t startAddress) {
     regBank.setPC(startAddress);
+}
+
+void CPU::setHalted(bool halted) {
+    controlUnit.setHalted(halted);
 }
 
 bool CPU::isHalted() const {
@@ -47,16 +51,14 @@ const ControlUnit& CPU::getControlUnit() const {
 }
 
 // ----------------------------------------------------------------------------
-// Ciclo de Instrução (Busca -> Decodificação -> Execução)
+// Ciclo de Instrução (Modo Legado e Modo Multicore via IMemoryBus)
 // ----------------------------------------------------------------------------
-// A CPU não implementa mais o ciclo de instrução por conta própria: ela
-// apenas repassa suas duas dependências internas (regBank e ula) para a
-// Unidade de Controle, que é quem efetivamente busca a instrução na RAM
-// (via LerMemoria), atualiza PC/IR, decodifica os campos por mascaramento
-// de bits e executa a operação (aritmética/lógica via ULA, LOAD/STORE via
-// interface de memória, ou desvio de fluxo/HALT diretamente sobre o PC).
 void CPU::step() {
     controlUnit.step(regBank, ula);
+}
+
+StepResult CPU::step(IMemoryBus& memBus, int pid, uint64_t currentCycle) {
+    return controlUnit.step(regBank, ula, memBus, pid, currentCycle);
 }
 
 // ----------------------------------------------------------------------------
