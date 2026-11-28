@@ -52,13 +52,13 @@ def setup_ieee_style() -> None:
         {
             "font.family": "serif",
             "font.serif": ["DejaVu Serif", "Times New Roman", "Times"],
-            "font.size": 9,
-            "axes.titlesize": 10,
+            "font.size": 8,
+            "axes.titlesize": 8.5,
             "axes.titleweight": "bold",
-            "axes.labelsize": 9,
-            "xtick.labelsize": 8,
-            "ytick.labelsize": 8,
-            "legend.fontsize": 8,
+            "axes.labelsize": 8,
+            "xtick.labelsize": 7,
+            "ytick.labelsize": 7,
+            "legend.fontsize": 6.5,
             "legend.framealpha": 0.92,
             "axes.grid": True,
             "grid.linestyle": "--",
@@ -117,7 +117,7 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
     base_makespan = float(base[0]["makespan"]) if base else None
     base_tp = float(base[0]["throughput_per_1000_cycles"]) if base else None
 
-    fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.4))
+    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.5))
 
     # (a) Makespan vs Cores (+ linha do Baseline Single-Core)
     ax = axes[0]
@@ -131,13 +131,12 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
             color=COLORS["black"],
             linestyle=":",
             linewidth=1.5,
-            label=f"Baseline 1-core ({int(base_makespan)})",
+            label="Baseline single-core (legado)",
         )
     ax.set_title("(a) Makespan vs. Núcleos")
     ax.set_xlabel("Número de Núcleos (n)")
     ax.set_ylabel("Makespan (ciclos)")
     ax.set_xticks(cores_vals)
-    ax.legend(loc="upper right", fontsize=7.2)
 
     # (b) Speedup em relacao a uma referencia sequencial UNICA.
     # Usar o T(1) de cada politica como referencia gera speedups "superlineares"
@@ -146,7 +145,7 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
     # Por isso S(n) = T_seq / T(n), com T_seq = melhor makespan sequencial do
     # simulador (1 nucleo, nao preemptivo), e uma curva extra contra o baseline.
     ax = axes[1]
-    ax.plot(cores_vals, cores_vals, color=COLORS["gray"], linestyle="--", linewidth=1.2, label="Speedup Ideal (S = n)")
+    ax.plot(cores_vals, cores_vals, color=COLORS["gray"], linestyle="--", linewidth=1.2, label="Speedup ideal (S = n)")
 
     one_core = [float(r["makespan"]) for (c, _, _), r in lookup.items() if c == 1]
     t_seq = min(one_core) if one_core else None
@@ -163,14 +162,13 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
         xs = [c for c in cores_vals if (c, "FCFS", "NON_PREEMPTIVE") in lookup]
         sp = [base_makespan / float(lookup[(c, "FCFS", "NON_PREEMPTIVE")]["makespan"]) for c in xs]
         ax.plot(xs, sp, marker="x", linestyle=":", color=COLORS["black"], linewidth=1.4, markersize=5,
-                label="FCFS (NP) vs Baseline original")
+                label="FCFS (NP) vs. baseline original")
 
-    ax.set_title("(b) Speedup vs. Execução Sequencial")
+    ax.set_title("(b) Speedup $S(n)$")
     ax.set_xlabel("Número de Núcleos (n)")
     ax.set_ylabel(r"$S(n) = T_{seq} / T(n)$")
     ax.set_xticks(cores_vals)
     ax.set_ylim(0.0, max_sp * 1.08)
-    ax.legend(loc="upper left", fontsize=6.6)
 
     # (c) Throughput Global (processos / 1000 ciclos)
     ax = axes[2]
@@ -184,15 +182,21 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
             color=COLORS["black"],
             linestyle=":",
             linewidth=1.5,
-            label=f"Baseline 1-core ({base_tp:.2f})",
+            label="_nolegend_",
         )
-    ax.set_title("(c) Throughput Global")
+    ax.set_title("(c) Throughput global")
     ax.set_xlabel("Número de Núcleos (n)")
     ax.set_ylabel("Processos / 1.000 ciclos")
     ax.set_xticks(cores_vals)
-    ax.legend(loc="upper left", fontsize=7.2)
-
-    fig.tight_layout()
+    # Legenda unica abaixo dos paineis (evita cobrir as curvas)
+    h0, l0 = axes[0].get_legend_handles_labels()
+    h1, l1 = axes[1].get_legend_handles_labels()
+    extra = [(h, l) for h, l in zip(h1, l1) if l not in l0]
+    handles = h0 + [h for h, _ in extra]
+    labels = l0 + [l for _, l in extra]
+    fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=6.8, frameon=False,
+               bbox_to_anchor=(0.5, -0.01))
+    fig.tight_layout(rect=[0, 0.13, 1, 1])
     save_figure(fig, fig_dir, "fig1_multicore_vs_baseline")
 
 
@@ -202,58 +206,49 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
 def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
     exp1 = read_csv_rows(results_dir / "exp1_multicore_sched.csv")
     exp1_np = read_csv_rows(results_dir / "exp1_multicore_sched_nopressure.csv")
-    if not exp1:
-        print("  [SKIP] fig2: exp1_multicore_sched.csv ausente.")
+    if not exp1 or not exp1_np:
+        print("  [SKIP] fig2: exp1_multicore_sched*.csv ausente.")
         return
 
+    # 4 nucleos. O modo NP tem resultados identicos com 64 e 4.064 quadros (so as
+    # 99 faltas compulsorias), entao cada grupo mostra 3 barras: NP, P com 64
+    # quadros e P sem pressao de memoria. A diferenca entre as duas barras
+    # preemptivas isola o custo da disputa por quadros.
     policies = ["FCFS", "SJN", "RR", "PRIORITY"]
-    labels = ["FCFS", "SJN / SRTN", "Round Robin", "Prioridade"]
+    labels = ["FCFS", "SJN / SRTN", "RR", "Prioridade"]
     x = np.arange(len(policies))
-    width = 0.36
+    width = 0.27
+    r64 = {(r["policy"], r["mode"]): r for r in exp1 if int(r["cores"]) == 4}
+    rnp = {(r["policy"], r["mode"]): r for r in exp1_np if int(r["cores"]) == 4}
+    for p in policies:
+        assert r64[(p, "NON_PREEMPTIVE")]["avg_waiting_time"] == rnp[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]
 
-    datasets = [(exp1, "64 quadros")]
-    if exp1_np:
-        datasets.append((exp1_np, "sem pressão de memória"))
-
-    fig, axes = plt.subplots(len(datasets), 2, figsize=(9.4, 3.4 * len(datasets)), squeeze=False)
-    letters = iter("abcdef")
-
-    for row, (rows, mem_label) in enumerate(datasets):
-        rows_4 = {(r["policy"], r["mode"]): r for r in rows if int(r["cores"]) == 4}
-        awt_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
-        awt_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
-        att_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
-        att_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
-
-        for ax, np_vals, pr_vals, metric, ylabel in [
-            (axes[row][0], awt_np, awt_pr, "AWT", "Tempo Médio de Espera (ciclos)"),
-            (axes[row][1], att_np, att_pr, "ATT", "Tempo Médio de Retorno (ciclos)"),
-        ]:
-            b1 = ax.bar(x - width / 2, np_vals, width, label="Não Preemptivo", color=COLORS["blue"], edgecolor="black", linewidth=0.5)
-            b2 = ax.bar(x + width / 2, pr_vals, width, label="Preemptivo (Q=15)", color=COLORS["vermilion"], edgecolor="black", linewidth=0.5, hatch="//")
-            ax.set_title(f"({next(letters)}) {metric} — 4 Núcleos, {mem_label}")
-            ax.set_ylabel(ylabel)
-            ax.set_xticks(x)
-            ax.set_xticklabels(labels)
-            ax.legend(loc="upper right")
-
-            max_v = max(np_vals + pr_vals) if (np_vals + pr_vals) else 1.0
-            ax.set_ylim(0, max_v * 1.32)
-
-            for bars in (b1, b2):
-                for bar in bars:
-                    h = bar.get_height()
-                    ax.annotate(
-                        f"{h:.0f}",
-                        xy=(bar.get_x() + bar.get_width() / 2, h),
-                        xytext=(0, 3),
-                        textcoords="offset points",
-                        ha="center",
-                        va="bottom",
-                        fontsize=7.5,
-                    )
-
-    fig.tight_layout()
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.5))
+    for ax, key, title, ylabel in [
+        (axes[0], "avg_waiting_time", "(a) AWT (4 núcleos)", "Tempo médio de espera (ciclos)"),
+        (axes[1], "avg_turnaround_time", "(b) ATT (4 núcleos)", "Tempo médio de retorno (ciclos)"),
+    ]:
+        v_np = [float(r64[(p, "NON_PREEMPTIVE")][key]) for p in policies]
+        v_p64 = [float(r64[(p, "PREEMPTIVE")][key]) for p in policies]
+        v_pnp = [float(rnp[(p, "PREEMPTIVE")][key]) for p in policies]
+        bars = [
+            ax.bar(x - width, v_np, width, label="Não preemptivo", color=COLORS["blue"], edgecolor="black", linewidth=0.5),
+            ax.bar(x, v_p64, width, label="Preemptivo, 64 quadros", color=COLORS["vermilion"], edgecolor="black", linewidth=0.5, hatch="//"),
+            ax.bar(x + width, v_pnp, width, label="Preemptivo, 4.064 quadros", color=COLORS["sky"], edgecolor="black", linewidth=0.5, hatch=".."),
+        ]
+        ax.set_title(title)
+        ax.set_ylabel(ylabel)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        ax.set_ylim(0, max(v_np + v_p64 + v_pnp) * 1.15)
+        for group in bars:
+            for bar in group:
+                h = bar.get_height()
+                ax.annotate(f"{h:.0f}", xy=(bar.get_x() + bar.get_width() / 2, h), xytext=(0, 2),
+                            textcoords="offset points", ha="center", va="bottom", fontsize=5.6)
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=3, fontsize=6.8, frameon=False, bbox_to_anchor=(0.5, -0.01))
+    fig.tight_layout(rect=[0, 0.08, 1, 1])
     save_figure(fig, fig_dir, "fig2_schedulers_comparison")
 
 
@@ -269,17 +264,17 @@ def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
         print("  [SKIP] fig3: dados de cores.csv e exp1 ausentes.")
         return
 
-    fig, axes = plt.subplots(1, 2, figsize=(10.2, 3.7))
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
 
     # (a) Decomposição empilhada por núcleo (RR 4 cores: 64 frames vs 16 frames se disponível)
     ax = axes[0]
     plot_sets = []
     if rr_cores:
         for r in rr_cores:
-            plot_sets.append((f"C{r['core_id']}\n(64f)", r))
+            plot_sets.append((f"N{r['core_id']}\n(64q)", r))
     if tight_cores:
         for r in tight_cores:
-            plot_sets.append((f"C{r['core_id']}\n(16f)", r))
+            plot_sets.append((f"N{r['core_id']}\n(16q)", r))
 
     if plot_sets:
         x = np.arange(len(plot_sets))
@@ -300,19 +295,19 @@ def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
         cs_arr = np.array(cs_pct)
         idle_arr = np.array(idle_pct)
 
-        ax.bar(x, busy_arr, color=COLORS["green"], edgecolor="black", linewidth=0.4, label="Execução Útil (Busy)")
-        ax.bar(x, stall_arr, bottom=busy_arr, color=COLORS["orange"], edgecolor="black", linewidth=0.4, label="Stall Memória (PF/WB)")
-        ax.bar(x, cs_arr, bottom=busy_arr + stall_arr, color=COLORS["vermilion"], edgecolor="black", linewidth=0.4, label="Troca de Contexto (CS)")
-        ax.bar(x, idle_arr, bottom=busy_arr + stall_arr + cs_arr, color=COLORS["lightgray"], edgecolor="black", linewidth=0.4, label="Ocioso (Idle)")
+        ax.bar(x, busy_arr, color=COLORS["green"], edgecolor="black", linewidth=0.4, label="Execução útil (busy)")
+        ax.bar(x, stall_arr, bottom=busy_arr, color=COLORS["orange"], edgecolor="black", linewidth=0.4, label="Stall de memória (falta/WB)")
+        ax.bar(x, cs_arr, bottom=busy_arr + stall_arr, color=COLORS["vermilion"], edgecolor="black", linewidth=0.4, label="Troca de contexto")
+        ax.bar(x, idle_arr, bottom=busy_arr + stall_arr + cs_arr, color=COLORS["lightgray"], edgecolor="black", linewidth=0.4, label="Ocioso")
 
         if rr_cores and tight_cores:
             ax.axvline(len(rr_cores) - 0.5, color=COLORS["black"], linestyle="--", linewidth=1.0)
         ax.set_xticks(x)
-        ax.set_xticklabels([lbl for lbl, _ in plot_sets], fontsize=7.5)
+        ax.set_xticklabels([lbl for lbl, _ in plot_sets], fontsize=6.3)
         ax.set_ylim(0, 108)
         ax.set_ylabel("Fração do Makespan (%)")
-        ax.set_title("(a) Decomposição por Núcleo (RR Preempt., Q=15)")
-        ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.18))
+        ax.set_title("(a) Decomposição por núcleo (RR preempt., Q=15)")
+        ax.legend(loc="upper center", ncol=2, fontsize=6.3, bbox_to_anchor=(0.5, -0.18))
 
     # (b) Utilização Total vs Eficiência Útil por número de núcleos
     ax = axes[1]
@@ -326,16 +321,16 @@ def plot_fig3_cpu_util_efficiency(results_dir: Path, fig_dir: Path) -> None:
         eff_rr = [float(lookup[(c, "RR", "PREEMPTIVE")]["avg_useful_efficiency"]) for c in cores_vals]
         eff_fcfs = [float(lookup[(c, "FCFS", "NON_PREEMPTIVE")]["avg_useful_efficiency"]) for c in cores_vals]
 
-        ax.bar(x - w, util_rr, w, color=COLORS["blue"], edgecolor="black", linewidth=0.5, label="Utilização CPU (RR Preempt.)")
-        ax.bar(x, eff_rr, w, color=COLORS["green"], edgecolor="black", linewidth=0.5, label="Eficiência Útil (RR Preempt.)")
-        ax.bar(x + w, eff_fcfs, w, color=COLORS["sky"], edgecolor="black", linewidth=0.5, hatch="//", label="Eficiência Útil (FCFS NP)")
+        ax.bar(x - w, util_rr, w, color=COLORS["blue"], edgecolor="black", linewidth=0.5, label="Utilização (RR preempt.)")
+        ax.bar(x, eff_rr, w, color=COLORS["green"], edgecolor="black", linewidth=0.5, label="Eficiência útil (RR preempt.)")
+        ax.bar(x + w, eff_fcfs, w, color=COLORS["sky"], edgecolor="black", linewidth=0.5, hatch="//", label="Eficiência útil (FCFS NP)")
 
         ax.set_xticks(x)
-        ax.set_xticklabels([f"{c} core{'s' if c > 1 else ''}" for c in cores_vals])
+        ax.set_xticklabels([f"{c} núcleo{'s' if c > 1 else ''}" for c in cores_vals])
         ax.set_ylim(0, 112)
         ax.set_ylabel("Percentual (%)")
-        ax.set_title("(b) Utilização Média vs. Eficiência Útil")
-        ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.18))
+        ax.set_title("(b) Utilização média vs. eficiência útil")
+        ax.legend(loc="upper center", ncol=2, fontsize=6.3, bbox_to_anchor=(0.5, -0.18))
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig3_cpu_util_efficiency")
@@ -353,7 +348,7 @@ def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
     rr_rows = sorted([r for r in rows if r["policy"] == "RR"], key=lambda r: int(r["quantum"]))
     pr_rows = sorted([r for r in rows if r["policy"] == "PRIORITY"], key=lambda r: int(r["quantum"]))
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.8, 3.6))
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6))
 
     # (a) Turnaround & Waiting Time vs Quantum
     ax = axes[0]
@@ -366,13 +361,13 @@ def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
         ax.plot(q_pr, [float(r["avg_turnaround_time"]) for r in pr_rows], marker="^", color=COLORS["vermilion"], linewidth=1.7, label="Prioridade — ATT (Retorno)")
         ax.plot(q_pr, [float(r["avg_waiting_time"]) for r in pr_rows], marker="D", linestyle="--", color=COLORS["orange"], linewidth=1.6, label="Prioridade — AWT (Espera)")
 
-    ax.set_title("(a) Tempos Médios vs. Quantum Q (4 Núcleos)")
+    ax.set_title("(a) Tempos médios vs. Q")
     ax.set_xlabel("Quantum Q (ciclos)")
-    ax.set_ylabel("Tempo Médio (ciclos)")
+    ax.set_ylabel("Tempo médio (ciclos)")
     ax.set_xscale("log")
     ax.set_xticks([5, 10, 15, 25, 50, 100])
     ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
-    ax.legend(loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.20))
+    ax.legend(loc="upper center", ncol=2, fontsize=6.3, bbox_to_anchor=(0.5, -0.27))
 
     # (b) Trocas de Contexto e Eficiência Útil vs Quantum
     ax = axes[1]
@@ -382,22 +377,22 @@ def plot_fig4_quantum_sensitivity(results_dir: Path, fig_dir: Path) -> None:
     lines_l, lines_r = [], []
     if rr_rows:
         q_rr = [int(r["quantum"]) for r in rr_rows]
-        lines_l += ax.plot(q_rr, [int(r["total_context_switches"]) for r in rr_rows], marker="o", color=COLORS["vermilion"], linewidth=1.8, label="RR — Trocas de Contexto")
-        lines_r += ax2.plot(q_rr, [float(r["avg_useful_efficiency"]) for r in rr_rows], marker="s", linestyle=":", color=COLORS["green"], linewidth=1.8, label="RR — Eficiência Útil (%)")
+        lines_l += ax.plot(q_rr, [int(r["total_context_switches"]) for r in rr_rows], marker="o", color=COLORS["vermilion"], linewidth=1.8, label="RR — trocas de contexto")
+        lines_r += ax2.plot(q_rr, [float(r["avg_useful_efficiency"]) for r in rr_rows], marker="s", linestyle=":", color=COLORS["green"], linewidth=1.8, label="RR — eficiência útil (%)")
     if pr_rows:
         q_pr = [int(r["quantum"]) for r in pr_rows]
-        lines_l += ax.plot(q_pr, [int(r["total_context_switches"]) for r in pr_rows], marker="^", linestyle="--", color=COLORS["purple"], linewidth=1.6, label="Prioridade — Trocas de Contexto")
+        lines_l += ax.plot(q_pr, [int(r["total_context_switches"]) for r in pr_rows], marker="^", linestyle="--", color=COLORS["purple"], linewidth=1.6, label="Prioridade — trocas de contexto")
 
-    ax.set_title("(b) Overhead de Trocas de Contexto vs. Quantum Q")
+    ax.set_title("(b) Trocas e eficiência vs. Q")
     ax.set_xlabel("Quantum Q (ciclos)")
-    ax.set_ylabel("Total de Trocas de Contexto", color=COLORS["vermilion"])
-    ax2.set_ylabel("Eficiência Útil Média (%)", color=COLORS["green"])
+    ax.set_ylabel("Trocas de contexto", color=COLORS["vermilion"])
+    ax2.set_ylabel("Eficiência útil (%)", color=COLORS["green"])
     ax.set_xscale("log")
     ax.set_xticks([5, 10, 15, 25, 50, 100])
     ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
 
     all_lines = lines_l + lines_r
-    ax.legend(all_lines, [l.get_label() for l in all_lines], loc="upper center", ncol=2, fontsize=7.2, bbox_to_anchor=(0.5, -0.20))
+    ax.legend(all_lines, [l.get_label() for l in all_lines], loc="upper center", ncol=2, fontsize=6.3, bbox_to_anchor=(0.5, -0.27))
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig4_quantum_sensitivity")
@@ -416,7 +411,7 @@ def plot_fig5_memory_policies_belady(results_dir: Path, fig_dir: Path) -> None:
     rr_mem = [r for r in mem_rows if r["policy"] == "RR"]
     has_belady = len(belady_rows) > 0
     ncols = 3 if has_belady else 2
-    fig, axes = plt.subplots(1, ncols, figsize=(11.4 if has_belady else 9.0, 3.6))
+    fig, axes = plt.subplots(1, ncols, figsize=(7.6 if has_belady else 6.0, 2.5))
 
     pol_styles = [
         ("FIFO", COLORS["vermilion"], "o", "-"),
@@ -431,10 +426,10 @@ def plot_fig5_memory_policies_belady(results_dir: Path, fig_dir: Path) -> None:
         xs = [int(r["frames"]) for r in sub]
         ys = [int(r["page_faults"]) for r in sub]
         ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.8, markersize=5, label=mpol)
-    ax.set_title("(a) Page Faults vs. Quadros (4 Cores, RR)")
-    ax.set_xlabel("Quadros Físicos no Pool (M)")
-    ax.set_ylabel("Total de Page Faults")
-    ax.set_xticks([8, 12, 16, 24, 32, 48, 64])
+    ax.set_title("(a) Faltas de página (RR, n=4)")
+    ax.set_xlabel("Quadros físicos (M)")
+    ax.set_ylabel("Total de faltas de página")
+    ax.set_xticks([8, 16, 24, 32, 48, 64])
     ax.legend(loc="upper right")
 
     # (b) Page Hit Rate (%) vs Quadros Físicos
@@ -444,10 +439,10 @@ def plot_fig5_memory_policies_belady(results_dir: Path, fig_dir: Path) -> None:
         xs = [int(r["frames"]) for r in sub]
         ys = [float(r["page_hit_rate_pct"]) for r in sub]
         ax.plot(xs, ys, marker=mk, linestyle=ls, color=col, linewidth=1.8, markersize=5, label=mpol)
-    ax.set_title("(b) Taxa de Acerto (Hit Rate) vs. Quadros")
-    ax.set_xlabel("Quadros Físicos no Pool (M)")
-    ax.set_ylabel("Page Hit Rate (%)")
-    ax.set_xticks([8, 12, 16, 24, 32, 48, 64])
+    ax.set_title("(b) Taxa de acerto (RR, n=4)")
+    ax.set_xlabel("Quadros físicos (M)")
+    ax.set_ylabel("Taxa de acerto (%)")
+    ax.set_xticks([8, 16, 24, 32, 48, 64])
     ax.legend(loc="lower right")
 
     # (c) Anomalia de Belady (FIFO vs LRU vs Clock)
@@ -463,21 +458,21 @@ def plot_fig5_memory_policies_belady(results_dir: Path, fig_dir: Path) -> None:
                 for i in range(len(xs) - 1):
                     if ys[i + 1] > ys[i]:
                         ax.annotate(
-                            f"Belady!\n({xs[i]}→{xs[i+1]}f: {ys[i]}→{ys[i+1]})",
+                            f"Belady\n({xs[i]}→{xs[i+1]} quadros: {ys[i]}→{ys[i+1]})",
                             xy=(xs[i + 1], ys[i + 1]),
                             xytext=(xs[i + 1] + 0.35, ys[i + 1] + max(1, (max(ys) - min(ys)) * 0.12)),
                             arrowprops={"arrowstyle": "->", "color": COLORS["vermilion"], "lw": 1.2},
-                            fontsize=7.2,
+                            fontsize=6.3,
                             color=COLORS["vermilion"],
                             fontweight="bold",
                         )
                         break
 
-        ax.set_title("(c) Anomalia de Belady (FIFO vs. LRU/Clock)")
-        ax.set_xlabel("Quadros Físicos (M)")
-        ax.set_ylabel("Page Faults")
+        ax.set_title("(c) Anomalia de Belady")
+        ax.set_xlabel("Quadros físicos (M)")
+        ax.set_ylabel("Faltas de página")
         ax.set_xticks(sorted({int(r["frames"]) for r in belady_rows}))
-        ax.legend(loc="upper right")
+        ax.legend(loc="lower left")
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig5_memory_policies_belady")
@@ -535,7 +530,7 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
     cmap = plt.get_cmap("tab20")
     pid_colors = {pid: cmap((pid - 1) % 20) for pid in range(1, 21)}
 
-    fig, axes = plt.subplots(3, 1, figsize=(10.5, 6.8), sharex=True)
+    fig, axes = plt.subplots(3, 1, figsize=(7.4, 4.1), sharex=True)
 
     for ax, (title, segs, max_c) in zip(axes, loaded):
         core_ids = sorted(segs.keys())
@@ -558,17 +553,17 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
                             f"P{pid}",
                             ha="center",
                             va="center",
-                            fontsize=6.5,
+                            fontsize=5.5,
                             color="black",
                             fontweight="bold",
                             bbox={"boxstyle": "round,pad=0.12", "facecolor": "white", "alpha": 0.72, "edgecolor": "none"},
                         )
 
         ax.set_yticks([cid * 10 + 5 for cid in core_ids])
-        ax.set_yticklabels([f"Core {cid}" for cid in core_ids])
+        ax.set_yticklabels([f"Núcleo {cid}" for cid in core_ids])
         ax.set_ylim(0, len(core_ids) * 10 + 2)
         ax.set_xlim(0, global_max_cycle * 1.02)
-        ax.set_title(f"{title}  [Makespan = {max_c} ciclos]", fontsize=9.2)
+        ax.set_title(f"{title}  [Makespan = {max_c} ciclos]", fontsize=8)
         ax.grid(True, axis="x", linestyle="--", alpha=0.35)
         ax.grid(False, axis="y")
 
@@ -577,10 +572,10 @@ def plot_fig6_gantt_4cores(results_dir: Path, fig_dir: Path) -> None:
     # Legenda compacta dos estados especiais acima dos painéis
     legend_handles = [
         mpatches.Patch(facecolor=pid_colors[1], edgecolor="black", label="RUNNING (cor por PID P1..P16)"),
-        mpatches.Patch(facecolor="#FFB000", hatch="///", edgecolor="black", label="MEM_STALL (Page Fault / WB)"),
+        mpatches.Patch(facecolor="#FFB000", hatch="///", edgecolor="black", label="MEM_STALL (falta de página / WB)"),
         mpatches.Patch(facecolor="#444444", edgecolor="black", label="CONTEXT_SWITCH (4 ciclos)"),
     ]
-    fig.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, 1.02), fontsize=8.0, ncol=3, frameon=True)
+    fig.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, 1.02), fontsize=7, ncol=3, frameon=True)
 
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     save_figure(fig, fig_dir, "fig6_gantt_4cores")
