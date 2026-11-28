@@ -5,9 +5,12 @@ Orquestrador Automatizado da Matriz Experimental (Simulador Multicore vs Baselin
 Executa toda a matriz definida em plano.md (secao 2.6) e salva os CSVs em `results/`:
   1. `results/baseline_singlecore.csv` + `results/baseline_summary.csv`:
      Baseline single-core (`./simulador --legacy`) sobre os 16 jobs do lote principal.
-  2. `results/exp1_multicore_sched.csv`:
+  1b. `results/exp0_calibration.csv`: multicore com 1 nucleo e custos zerados deve
+     reproduzir EXATAMENTE os ciclos de RAM e as instrucoes do baseline (aborta se divergir).
+  2. `results/exp1_multicore_sched.csv` (frames=64) e `results/exp1_multicore_sched_nopressure.csv`
+     (frames=4064, sem substituicao de paginas):
      cores in {1, 2, 4, 8} x policy in {fcfs, sjn, rr, priority} x mode in {non-preemptive, preemptive}
-     (Q=15, frames=64, mem-policy=lru; com --self-check em cenarios representativos).
+     (Q=15, mem-policy=lru; --self-check em todos os cenarios).
   3. `results/exp_aging_comparison.csv`:
      priority preemptive (cores in {1, 2, 4}) comparando aging ON vs --no-aging,
      alem de `results/aging/{with_aging,no_aging}_4cores/`.
@@ -56,7 +59,7 @@ def run_cmd(cmd: List[str], cwd: Path | None = None, capture: bool = False) -> s
 
 def run_baseline_singlecore(sim: Path, batch: Path, out_dir: Path) -> None:
     """Executa o modo --legacy sobre o lote principal e extrai metricas sequenciais."""
-    print("[1/7] Executando Baseline Single-Core (--legacy)...")
+    print("[1/8] Executando Baseline Single-Core (--legacy)...")
     # Executa em diretório temporário para não poluir output.dat na raiz do repo
     sim_abs = sim.resolve()
     batch_abs = batch.resolve()
@@ -186,9 +189,45 @@ def run_baseline_singlecore(sim: Path, batch: Path, out_dir: Path) -> None:
     )
 
 
-def run_exp1_multicore_sched(sim: Path, batch: Path, out_dir: Path) -> None:
-    print("[2/7] Executando Exp 1: Multicore (1,2,4,8) x 4 Politicas x 2 Modos...")
-    csv_path = out_dir / "exp1_multicore_sched.csv"
+def run_exp0_calibration(sim: Path, batch: Path, out_dir: Path) -> None:
+    """Calibra o simulador multicore contra o baseline original.
+
+    Com 1 nucleo, FCFS nao preemptivo, RAM inteira disponivel (4064 quadros) e
+    custos de page fault / troca de contexto zerados, o makespan do multicore
+    deve ser IDENTICO ao numero de ciclos de RAM do baseline (1 ciclo por acesso),
+    e o total de instrucoes tambem. Aborta o bench se divergir.
+    """
+    print("[0/8] Calibracao: multicore (1 core, custos zerados) vs baseline (ciclos de RAM)...")
+    csv_path = out_dir / "exp0_calibration.csv"
+    if csv_path.exists():
+        csv_path.unlink()
+    tmp_run_dir = out_dir / "_tmp_run"
+    run_cmd([
+        str(sim), "--batch", str(batch), "--cores", "1", "--policy", "fcfs",
+        "--mode", "non-preemptive", "--frames", "4064", "--mem-policy", "lru",
+        "--cs-cost", "0", "--pf-cost", "0", "--wb-cost", "0",
+        "--out-dir", str(tmp_run_dir), "--append-summary", str(csv_path),
+        "--self-check", "--quiet",
+    ])
+    with (out_dir / "baseline_summary.csv").open(encoding="utf-8") as f:
+        base = next(csv.DictReader(f))
+    with csv_path.open(encoding="utf-8") as f:
+        cal = next(csv.DictReader(f))
+    ok = (int(cal["makespan"]) == int(base["makespan_ram_only"]) and
+          int(cal["total_instructions"]) == int(base["total_instructions"]))
+    print(f"    multicore makespan={cal['makespan']} vs baseline RAM={base['makespan_ram_only']} | "
+          f"insts {cal['total_instructions']} vs {base['total_instructions']} -> {'OK' if ok else 'DIVERGENTE'}")
+    if not ok:
+        print("[ERRO] Calibracao contra o baseline falhou.", file=sys.stderr)
+        sys.exit(1)
+
+
+def run_exp1_multicore_sched(sim: Path, batch: Path, out_dir: Path,
+                             frames: int = 64,
+                             csv_name: str = "exp1_multicore_sched.csv",
+                             label: str = "[2/8] Executando Exp 1") -> None:
+    print(f"{label}: Multicore (1,2,4,8) x 4 Politicas x 2 Modos (frames={frames})...")
+    csv_path = out_dir / csv_name
     if csv_path.exists():
         csv_path.unlink()
 
@@ -208,25 +247,23 @@ def run_exp1_multicore_sched(sim: Path, batch: Path, out_dir: Path) -> None:
                     "--policy", policy,
                     "--mode", mode,
                     "--quantum", "15",
-                    "--frames", "64",
+                    "--frames", str(frames),
                     "--mem-policy", "lru",
                     "--cs-cost", "4",
                     "--pf-cost", "20",
                     "--wb-cost", "20",
                     "--out-dir", str(tmp_run_dir),
                     "--append-summary", str(csv_path),
+                    "--self-check",  # todo cenario e validado contra o baseline
                     "--quiet",
                 ]
-                # Self-check em cenários representativos (todos de 4 cores + 8 cores preemptivo)
-                if cores == 4 or (cores == 8 and mode == "preemptive" and policy in ("rr", "priority")):
-                    cmd.append("--self-check")
                 run_cmd(cmd)
                 count += 1
     print(f"    Exp 1 concluido: {count} cenarios salvos em {csv_path}")
 
 
 def run_exp_aging(sim: Path, batch: Path, out_dir: Path) -> None:
-    print("[3/7] Executando Exp 1b: Prioridade Preemptiva (Aging ON vs --no-aging)...")
+    print("[3/8] Executando Exp 1c: Prioridade Preemptiva (Aging ON vs --no-aging)...")
     csv_path = out_dir / "exp_aging_comparison.csv"
     if csv_path.exists():
         csv_path.unlink()
@@ -258,7 +295,7 @@ def run_exp_aging(sim: Path, batch: Path, out_dir: Path) -> None:
 
 
 def run_exp2_quantum(sim: Path, batch: Path, out_dir: Path) -> None:
-    print("[4/7] Executando Exp 2: Sensibilidade ao Quantum (Q = 5..100)...")
+    print("[4/8] Executando Exp 2: Sensibilidade ao Quantum (Q = 5..100)...")
     csv_path = out_dir / "exp2_quantum.csv"
     if csv_path.exists():
         csv_path.unlink()
@@ -294,7 +331,7 @@ def run_exp2_quantum(sim: Path, batch: Path, out_dir: Path) -> None:
 
 
 def run_exp3_memory(sim: Path, batch: Path, out_dir: Path) -> None:
-    print("[5/7] Executando Exp 3: Gerenciamento de Memoria (FIFO vs LRU vs Clock)...")
+    print("[5/8] Executando Exp 3: Gerenciamento de Memoria (FIFO vs LRU vs Clock)...")
     csv_path = out_dir / "exp3_memory.csv"
     if csv_path.exists():
         csv_path.unlink()
@@ -334,10 +371,10 @@ def run_exp3_memory(sim: Path, batch: Path, out_dir: Path) -> None:
 
 def run_exp3_belady(sim: Path, belady_job: Path, out_dir: Path) -> None:
     if not belady_job.exists():
-        print(f"[6/7] Aviso: {belady_job} nao encontrado; pulando exp3_belady.csv.")
+        print(f"[6/8] Aviso: {belady_job} nao encontrado; pulando exp3_belady.csv.")
         return
 
-    print("[6/7] Executando Exp 3b: Anomalia de Belady (frames 2..7, FIFO/LRU/Clock)...")
+    print("[6/8] Executando Exp 3b: Anomalia de Belady (frames 2..7, FIFO/LRU/Clock)...")
     csv_path = out_dir / "exp3_belady.csv"
     if csv_path.exists():
         csv_path.unlink()
@@ -367,7 +404,7 @@ def run_exp3_belady(sim: Path, belady_job: Path, out_dir: Path) -> None:
 
 
 def run_gantt_traces(sim: Path, batch: Path, out_dir: Path) -> None:
-    print("[7/7] Executando Traces de Gantt e Eficiencia por Nucleo (4 cores)...")
+    print("[7/8] Executando Traces de Gantt e Eficiencia por Nucleo (4 cores)...")
     gantt_scenarios = [
         ("fcfs_4cores", "fcfs", "non-preemptive", "64"),
         ("sjn_4cores", "sjn", "non-preemptive", "64"),
@@ -417,7 +454,13 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     run_baseline_singlecore(args.sim, args.batch, args.out)
+    run_exp0_calibration(args.sim, args.batch, args.out)
     run_exp1_multicore_sched(args.sim, args.batch, args.out)
+    # Mesma matriz sem pressao de memoria (RAM inteira = 4064 quadros): isola o
+    # efeito do escalonador/troca de contexto do efeito de substituicao de paginas.
+    run_exp1_multicore_sched(args.sim, args.batch, args.out, frames=4064,
+                             csv_name="exp1_multicore_sched_nopressure.csv",
+                             label="[2b/8] Executando Exp 1b")
     run_exp_aging(args.sim, args.batch, args.out)
     run_exp2_quantum(args.sim, args.batch, args.out)
     run_exp3_memory(args.sim, args.batch, args.out)

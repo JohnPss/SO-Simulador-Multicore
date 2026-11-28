@@ -5,9 +5,9 @@ Gerador dos 6 Graficos Cientificos Padrao IEEE (PNG 300 DPI + PDF Vetorial).
 Le os CSVs gerados por `scripts/run_experiments.py` em `results/` e salva em
 `results/figures/`:
   - fig1_multicore_vs_baseline.{png,pdf}:
-      Makespan, Speedup (Real vs Ideal vs Amdahl) e Throughput (1,2,4,8 cores vs Baseline).
+      Makespan, Speedup (vs execucao sequencial e vs baseline) e Throughput (1,2,4,8 cores vs Baseline).
   - fig2_schedulers_comparison.{png,pdf}:
-      4 politicas (FCFS, SJN, RR, Prioridade) x 2 modos (Nao Preemptivo vs Preemptivo) em 4 cores.
+      4 politicas x 2 modos em 4 cores, com 64 quadros e sem pressao de memoria (4064 quadros).
   - fig3_cpu_util_efficiency.{png,pdf}:
       Utilizacao Media da CPU e Eficiencia por Nucleo (barras empilhadas: Util / Stall / CS / Ocioso).
   - fig4_quantum_sensitivity.{png,pdf}:
@@ -138,43 +138,38 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
     ax.set_xticks(cores_vals)
     ax.legend(loc="upper right", fontsize=7.2)
 
-    # (b) Speedup Real vs Ideal vs Lei de Amdahl
+    # (b) Speedup em relacao a uma referencia sequencial UNICA.
+    # Usar o T(1) de cada politica como referencia gera speedups "superlineares"
+    # (> n) para as politicas preemptivas, pois em 1 nucleo o RR com 64 quadros
+    # sofre thrashing; isso mede o colapso da referencia, nao ganho paralelo.
+    # Por isso S(n) = T_seq / T(n), com T_seq = melhor makespan sequencial do
+    # simulador (1 nucleo, nao preemptivo), e uma curva extra contra o baseline.
     ax = axes[1]
     ax.plot(cores_vals, cores_vals, color=COLORS["gray"], linestyle="--", linewidth=1.2, label="Speedup Ideal (S = n)")
 
-    # Ajuste empírico da fração paralela p de Amdahl usando FCFS (NP) em n=8
-    if (1, "FCFS", "NON_PREEMPTIVE") in lookup and (8, "FCFS", "NON_PREEMPTIVE") in lookup:
-        s8 = float(lookup[(1, "FCFS", "NON_PREEMPTIVE")]["makespan"]) / float(lookup[(8, "FCFS", "NON_PREEMPTIVE")]["makespan"])
-        # S(n) = 1 / ((1-p) + p/n) => (1/S - 1) = p*(1/n - 1) => p = (1 - 1/S)/(1 - 1/n)
-        p_est = max(0.0, min(0.995, (1.0 - 1.0 / s8) / (1.0 - 1.0 / 8.0)))
-        n_smooth = np.linspace(1, 8, 100)
-        amdahl = 1.0 / ((1.0 - p_est) + p_est / n_smooth)
-        ax.plot(
-            n_smooth,
-            amdahl,
-            color=COLORS["black"],
-            linestyle=":",
-            linewidth=1.5,
-            label=f"Lei de Amdahl (p={p_est:.2f})",
-        )
-
+    one_core = [float(r["makespan"]) for (c, _, _), r in lookup.items() if c == 1]
+    t_seq = min(one_core) if one_core else None
     max_sp = 8.0
-    for pol, mode, label, col, mk, ls in series_defs:
-        if (1, pol, mode) not in lookup:
-            continue
-        t1 = float(lookup[(1, pol, mode)]["makespan"])
-        xs = [c for c in cores_vals if (c, pol, mode) in lookup]
-        sp = [t1 / float(lookup[(c, pol, mode)]["makespan"]) for c in xs]
-        if sp:
-            max_sp = max(max_sp, max(sp))
-        ax.plot(xs, sp, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
+    if t_seq is not None:
+        for pol, mode, label, col, mk, ls in series_defs:
+            xs = [c for c in cores_vals if (c, pol, mode) in lookup]
+            sp = [t_seq / float(lookup[(c, pol, mode)]["makespan"]) for c in xs]
+            for c, v in zip(xs, sp):
+                if v > c + 1e-9:
+                    print(f"  [AVISO] fig1: speedup {v:.2f} > n={c} em {pol}/{mode}")
+            ax.plot(xs, sp, marker=mk, linestyle=ls, color=col, linewidth=1.7, markersize=5, label=label)
+    if base_makespan is not None:
+        xs = [c for c in cores_vals if (c, "FCFS", "NON_PREEMPTIVE") in lookup]
+        sp = [base_makespan / float(lookup[(c, "FCFS", "NON_PREEMPTIVE")]["makespan"]) for c in xs]
+        ax.plot(xs, sp, marker="x", linestyle=":", color=COLORS["black"], linewidth=1.4, markersize=5,
+                label="FCFS (NP) vs Baseline original")
 
-    ax.set_title("(b) Speedup Multicore vs. Amdahl")
+    ax.set_title("(b) Speedup vs. Execução Sequencial")
     ax.set_xlabel("Número de Núcleos (n)")
-    ax.set_ylabel("Speedup S(n) = T(1) / T(n)")
+    ax.set_ylabel(r"$S(n) = T_{seq} / T(n)$")
     ax.set_xticks(cores_vals)
-    ax.set_ylim(0.5, max_sp * 1.12)
-    ax.legend(loc="upper left", fontsize=6.8)
+    ax.set_ylim(0.0, max_sp * 1.08)
+    ax.legend(loc="upper left", fontsize=6.6)
 
     # (c) Throughput Global (processos / 1000 ciclos)
     ax = axes[2]
@@ -205,51 +200,57 @@ def plot_fig1_multicore_vs_baseline(results_dir: Path, fig_dir: Path) -> None:
 # ==============================================================================
 def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
     exp1 = read_csv_rows(results_dir / "exp1_multicore_sched.csv")
+    exp1_np = read_csv_rows(results_dir / "exp1_multicore_sched_nopressure.csv")
     if not exp1:
         print("  [SKIP] fig2: exp1_multicore_sched.csv ausente.")
         return
 
-    rows_4 = {(r["policy"], r["mode"]): r for r in exp1 if int(r["cores"]) == 4}
     policies = ["FCFS", "SJN", "RR", "PRIORITY"]
     labels = ["FCFS", "SJN / SRTN", "Round Robin", "Prioridade"]
-
-    awt_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
-    awt_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
-    att_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
-    att_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
-
     x = np.arange(len(policies))
     width = 0.36
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6))
+    datasets = [(exp1, "64 quadros")]
+    if exp1_np:
+        datasets.append((exp1_np, "sem pressão de memória"))
 
-    for ax, np_vals, pr_vals, title, ylabel in [
-        (axes[0], awt_np, awt_pr, "(a) Tempo Médio de Espera (AWT) — 4 Núcleos", "Tempo Médio de Espera (ciclos)"),
-        (axes[1], att_np, att_pr, "(b) Tempo Médio de Retorno (ATT) — 4 Núcleos", "Tempo Médio de Retorno (ciclos)"),
-    ]:
-        b1 = ax.bar(x - width / 2, np_vals, width, label="Não Preemptivo", color=COLORS["blue"], edgecolor="black", linewidth=0.5)
-        b2 = ax.bar(x + width / 2, pr_vals, width, label="Preemptivo (Q=15)", color=COLORS["vermilion"], edgecolor="black", linewidth=0.5, hatch="//")
-        ax.set_title(title)
-        ax.set_ylabel(ylabel)
-        ax.set_xticks(x)
-        ax.set_xticklabels(labels)
-        ax.legend(loc="upper right")
+    fig, axes = plt.subplots(len(datasets), 2, figsize=(9.4, 3.4 * len(datasets)), squeeze=False)
+    letters = iter("abcdef")
 
-        max_v = max(np_vals + pr_vals) if (np_vals + pr_vals) else 1.0
-        ax.set_ylim(0, max_v * 1.32)
+    for row, (rows, mem_label) in enumerate(datasets):
+        rows_4 = {(r["policy"], r["mode"]): r for r in rows if int(r["cores"]) == 4}
+        awt_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
+        awt_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_waiting_time"]) for p in policies]
+        att_np = [float(rows_4[(p, "NON_PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
+        att_pr = [float(rows_4[(p, "PREEMPTIVE")]["avg_turnaround_time"]) for p in policies]
 
-        for bars in (b1, b2):
-            for bar in bars:
-                h = bar.get_height()
-                ax.annotate(
-                    f"{h:.0f}",
-                    xy=(bar.get_x() + bar.get_width() / 2, h),
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                    ha="center",
-                    va="bottom",
-                    fontsize=7.5,
-                )
+        for ax, np_vals, pr_vals, metric, ylabel in [
+            (axes[row][0], awt_np, awt_pr, "AWT", "Tempo Médio de Espera (ciclos)"),
+            (axes[row][1], att_np, att_pr, "ATT", "Tempo Médio de Retorno (ciclos)"),
+        ]:
+            b1 = ax.bar(x - width / 2, np_vals, width, label="Não Preemptivo", color=COLORS["blue"], edgecolor="black", linewidth=0.5)
+            b2 = ax.bar(x + width / 2, pr_vals, width, label="Preemptivo (Q=15)", color=COLORS["vermilion"], edgecolor="black", linewidth=0.5, hatch="//")
+            ax.set_title(f"({next(letters)}) {metric} — 4 Núcleos, {mem_label}")
+            ax.set_ylabel(ylabel)
+            ax.set_xticks(x)
+            ax.set_xticklabels(labels)
+            ax.legend(loc="upper right")
+
+            max_v = max(np_vals + pr_vals) if (np_vals + pr_vals) else 1.0
+            ax.set_ylim(0, max_v * 1.32)
+
+            for bars in (b1, b2):
+                for bar in bars:
+                    h = bar.get_height()
+                    ax.annotate(
+                        f"{h:.0f}",
+                        xy=(bar.get_x() + bar.get_width() / 2, h),
+                        xytext=(0, 3),
+                        textcoords="offset points",
+                        ha="center",
+                        va="bottom",
+                        fontsize=7.5,
+                    )
 
     fig.tight_layout()
     save_figure(fig, fig_dir, "fig2_schedulers_comparison")
