@@ -98,6 +98,7 @@ Executa `scripts/run_experiments.py` (baseline single-core + experimentos de esc
 - `--self-check` reexecuta cada job no caminho de dados do baseline original (`CPU::step()` legado + RAM linear) e exige `R0..R7`, `PC`, toda a memória lógica e o nº de instruções idênticos — com preempção, migração entre núcleos e swap de páginas. Todos os cenários do Exp 1, os traces de Gantt e os cenários de 8/12 quadros do Exp 3 rodam com ele.
 - `results/exp0_calibration.csv`: com 1 núcleo e custos de page fault/troca de contexto zerados, o makespan multicore (`3708`) e as instruções (`2926`) são iguais aos ciclos de RAM e instruções do baseline; o `make bench` aborta se divergir.
 - `make test` inclui cenários com linha do tempo calculada à mão (RR com troca de contexto; Prioridade + aging) e a Anomalia de Belady na sequência clássica `1,2,3,4,1,2,5,1,2,3,4,5` (FIFO 3→4 quadros: 9→10 faults; LRU: 10→8).
+- `scripts/verify/`: simulador de referência independente em Python (`refsim.py`), escrito do zero a partir do modelo de tempo. `python3 scripts/verify/compare.py` (depois do `make`) compara o C++ com ele em 189 cenários — métricas por processo, por núcleo, globais e a linha do tempo ciclo a ciclo — e deve terminar com `189 cenarios, 0 falhas`.
 
 ### 3.6 Limpeza de Artefatos de Build
 
