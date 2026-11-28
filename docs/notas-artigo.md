@@ -15,8 +15,11 @@ Este documento reúne todas as decisões de arquitetura, fluxos detalhados para 
 | **Troca de Contexto** | Custo explícito configurável (`4` ciclos padrão: 2 de salvamento + 2 de restauração de `CPUContext` + troca de `PTBR`); carga fria inicial = `0` ciclos | Permite evidenciar quantitativamente o *overhead* real da preempção e o trade-off do tamanho do quantum no Round Robin e na Prioridade. Nunca preempta se `READY` estiver vazia. |
 | **Fatiamento de Endereços (Tanenbaum)** | Palavras de **16 bits** (`uint16_t`), endereço lógico fatiado em **12 bits de bloco `[15:4]` + 4 bits de deslocamento `[3:0]`** (`blockSize = 16` palavras) | Como `LOAD`/`STORE` na ISA RISC 16 bits do baseline possuem campo de endereço imediato de 8 bits (`0x00..0xFF`), `offsetBits = 4` permite até **16 blocos lógicos distintos (`0..15`)** por processo, exercitando genuinamente localidade temporal, varredura e políticas de substituição (ao contrário de `8+8`, que colapsaria todos os dados no bloco 0). |
 | **Proteção `.text` no Nível de Palavra** | `MMU::write()` bloqueia `logicalAddr < pcb->codeSize`; `MMU::read(..., isFetch=true)` bloqueia `logicalAddr >= pcb->codeSize` (NX); área física `[0..511]` reservada ao SO | Jobs compactos do baseline (`job1_soma.txt`, `job2_vetor.txt`, `job3_loop.txt`) colocam `.text` em `0x00..0x08` e `.data` em `0x0A..0x0F` dentro do **mesmo bloco lógico 0**. A checagem em nível de palavra preserva 100% de retrocompatibilidade sem sacrificar proteção contra sobrescrita de código ou execução de dados. |
-| **Aging + Quantum em Lote Fixo `t = 0`** | Em `PRIORITY` preemptivo: a cada `agingInterval = 30` ciclos em `READY`, `effectivePriority = max(1, effectivePriority - 1)`; a prioridade promovida é preservada durante o quantum atribuído e restaurada na preempção/fim do quantum | Sem *aging* em um lote fixo admitido em `t=0`, prioridades estáticas nunca sofreriam preempção por chegada tardia, causando *starvation* severo de processos prioridade 5. Com *aging* + rodízio de quantum, ocorrem preempções reais e o tempo de resposta dos processos P5 cai até **10,7×**. |
-| **Dirty Bit + Write-Back Realista** | Escritas (`STORE`) marcam `pte.dirty = frame.dirty = true`; ao evictar página suja, copia 16 palavras para `pcb.swapImage` (`+20` ciclos); no encerramento (`releaseProcessFrames`), faz flush para `swapImage` sem somar `swapOuts`/`dirtyWriteBacks` | Garante **100% de integridade funcional** (comprovada via `--self-check` contra referência single-core mesmo com apenas 4–8 frames) e distingue o custo real de páginas limpas vs. modificadas. |
+| **Aging + Quantum em Lote Fixo `t = 0`** | Em `PRIORITY` preemptivo: a cada `agingInterval = 30` ciclos em `READY`, `effectivePriority = max(1, effectivePriority - 1)`; a prioridade promovida é preservada durante o quantum atribuído e restaurada na preempção/fim do quantum; se o quantum esgota e ninguém de prioridade igual/maior está pronto, o processo recebe **nova fatia completa** | Sem *aging* em um lote fixo admitido em `t=0`, prioridades estáticas nunca sofreriam preempção por chegada tardia, causando *starvation* severo de processos prioridade 5. Com *aging* + rodízio de quantum, ocorrem preempções reais e o tempo de resposta dos processos P5 cai até **10,7×**. |
+| **Dirty Bit + Write-Back Realista** | Escritas (`STORE`) marcam `pte.dirty = frame.dirty = true`; ao evictar página suja, copia 16 palavras para `pcb.swapImage` (`+20` ciclos); no encerramento (`releaseProcessFrames`), faz flush para `swapImage` sem somar `swapOuts`/`dirtyWriteBacks` | Garante **100% de integridade funcional** (comprovada via `--self-check`, que reexecuta cada job no caminho de dados do baseline original, mesmo com apenas 1–8 frames) e distingue o custo real de páginas limpas vs. modificadas. |
+| **Execução atômica da instrução + custo temporal posterior** | `CPU::step()` executa a instrução inteira (fetch + LOAD/STORE, inclusive o tratamento do page fault) no ciclo em que começa; o núcleo então fica `stallCycles` ciclos em `MEM_STALL` e `busyCycles` em `RUNNING` | Elimina page fault "no meio" de instrução e condições de corrida entre núcleos: um quadro despejado por outro núcleo durante o stall não afeta a instrução já executada (no máximo gera nova falta na próxima). Preempção só ocorre em fronteira de instrução. |
+| **Quantum mede ciclos `RUNNING`** | `quantumRemaining` decrementa apenas em ciclos úteis (não em `MEM_STALL` nem `CONTEXT_SWITCH`) | O processo não é penalizado pelo tempo de swap-in; deve ser declarado no artigo (outra escolha válida seria tempo de relógio). |
+| **Troca de contexto também no despacho após término** | Todo despacho num núcleo que já executou alguém custa `cs_cost` (inclusive no modo não preemptivo, ao trocar o processo que terminou pelo próximo); a 1ª carga de cada núcleo é fria (0 ciclos) | Por isso o modo NP registra `n_proc - n_cores` trocas (ex.: 12 em 4 núcleos). O custo é creditado ao processo que entra. |
 
 ---
 
@@ -46,12 +49,12 @@ Este documento reúne todas as decisões de arquitetura, fluxos detalhados para 
    - Trava `simulationStarted_ = true` (proíbe novas admissões).
 3. **Loop Determinístico Lockstep (`while (!allProcessesTerminated())`):**
    - `globalCycle++`
-   - **Fase A — Preempção (núcleos `0..n-1`):** se `core.canBePreempted()` e `scheduler.shouldPreempt(currentPcb)` → `core.preemptProcess()` (salva `CPUContext`, restaura `effectivePriority = priority`, `state = READY`) → `scheduler.enqueue(preempted)`.
+   - **Fase A — Preempção (núcleos `0..n-1`):** se `core.canBePreempted()` e `scheduler.shouldPreempt(currentPcb)` → `core.preemptProcess()` (salva `CPUContext`, restaura `effectivePriority = priority`, `state = READY`) → `scheduler.enqueue(preempted)`. Senão, se modo preemptivo e `quantumRemaining == 0` → `quantumRemaining = Q` (nova fatia, ninguém apto a assumir o núcleo).
    - **Fase B — Despacho (núcleos `0..n-1`):** se `core.isIdle()` e `scheduler.hasReady()` → `next = scheduler.dequeue()` → `core.assignProcess(next, quantum, csCost, globalCycle)`.
    - **Fase C — Avanço de 1 Ciclo (núcleos `0..n-1`):** `core.tick(*mmu_, globalCycle)` (executa `IDLE`, `CONTEXT_SWITCH`, `MEM_STALL` ou `RUNNING` via `CPU::step(*mmu_, pid, globalCycle)`). Se `traceEnabled`, grava `TimelineEvent(cycle, coreId, pid, tickState)`.
    - **Fase D — Espera e Aging:** para cada PCB em `READY`, `waitingCycles++`; invoca `scheduler.onTickWaiting(globalCycle)`.
    - **Fase E — Recolha de Finalizados (núcleos `0..n-1`):** se `core.hasProcessFinished()` (ou estouro de `maxCyclesPerJob`) → `core.releaseFinishedProcess(globalCycle)` (`state = TERMINATED`, `completionCycle = globalCycle`) → `mmu.releaseProcessFrames(pid, writeBackDirty=true)`.
-4. **Consolidação e Saída:** `MetricsCollector` calcula métricas por processo, por núcleo e globais; se `--self-check`, executa referência single-core (`1 core, FCFS NP, frames=max, pf=0, cs=0`) e compara `R0..R7`, `PC` e todas as variáveis `.data`; `ReporterCSV` grava `output.dat` e os CSVs.
+4. **Consolidação e Saída:** `MetricsCollector` calcula métricas por processo, por núcleo e globais; se `--self-check`, reexecuta cada job no caminho de dados do **baseline original** (`CPU::step()` legado + RAM linear global + `RAMLoader`, base 512) e compara `R0..R7`, `PC` (+512), **todo o espaço lógico de memória** e o número de instruções; `ReporterCSV` grava `output.dat` e os CSVs.
 
 ### Fluxograma 2 — Máquina de Estados do `PCB`/`Core`, `Scheduler` e Troca de Contexto
 1. **Estados do PCB:** `NEW` (leitura do disco) → `READY` (admitido em `t=0`, aguarda na fila global SMP) ↔ `RUNNING` (despachado para um `Core`, contabilizando `ctxSwitchCycles`, `memStallCycles` e `cpuBusyCycles`) → `TERMINATED` (`OP_HALT` ou erro fatal de proteção/opcode).
@@ -207,6 +210,24 @@ Procedimento OnTickWaiting(currentCycle):
 
 ---
 
+### Algoritmo 5 — Fase de preempção do `Kernel` (comum às 4 políticas)
+```text
+para cada núcleo c em 0..n-1 (ordem fixa) faça:
+    se c está em fronteira de instrução com processo p vivo então
+        se Scheduler.ShouldPreempt(p) então
+            salva CPUContext(R0..R7, PC, IR) em p.PCB; p.effectivePriority <- p.priority
+            p.state <- READY; Scheduler.Enqueue(p); c <- IDLE
+        senão se mode == PREEMPTIVE e p.quantumRemaining == 0 então
+            p.quantumRemaining <- Q          // renova a fatia: ninguém apto a assumir
+para cada núcleo c ocioso (ordem fixa) faça:
+    se Scheduler.HasReady() então
+        p <- Scheduler.Dequeue(); p.quantumRemaining <- Q
+        se c já executou alguém e cs_cost > 0 então c <- CONTEXT_SWITCH por cs_cost ciclos
+        senão restaura CPUContext de p e c <- RUNNING
+```
+
+---
+
 ## 5. Tabela dos Workloads (16 Jobs do Lote Principal + Job Belady)
 
 Ordem exata de admissão em `t = 0` (`workloads/lote_principal/batch.list` — longos CPU-bound primeiro para evidenciar efeito comboio no FCFS vs. SJN):
@@ -239,63 +260,108 @@ Ordem exata de admissão em `t = 0` (`workloads/lote_principal/batch.list` — l
 
 ## 6. Tabelas Numéricas Exatas (Extraídas Diretamente de `results/`)
 
-### Tabela 1 — Baseline Single-Core vs. Simulador Multicore (`1, 2, 4, 8` cores × 4 políticas × 2 modos; `frames=64, LRU, Q=15, cs=4, pf=20, wb=20`)
+### Tabela 0 — Calibração contra o baseline (`results/exp0_calibration.csv`)
 
-**Referência — Baseline Single-Core Original (`results/baseline_summary.csv`, `./simulador --legacy`):**
+Com **1 núcleo, FCFS NP, 4064 quadros, `pf=0`, `cs=0`, `wb=0`**, o simulador multicore produz `makespan = 3.708` ciclos e `2.926` instruções — **exatamente** os `3.708` acessos à RAM e as `2.926` instruções do baseline original (`makespan_ram_only` em `results/baseline_summary.csv`). A diferença restante do baseline (`4.508`) são os `16 × 50` ciclos de disco por job, substituídos no multicore por page faults sob demanda. O `make bench` aborta se esta igualdade quebrar.
+
+### Tabela 1 — Escalabilidade (`1, 2, 4, 8` cores × 4 políticas × 2 modos; `LRU, Q=15, cs=4, pf=20, wb=20`)
+
+**Referência — Baseline Single-Core Original (`results/baseline_summary.csv`, `./simulador --legacy`, idêntico ao binário de `msjujubr/OperationalSystem`):**
 - `Makespan = 4.508 ciclos` (`3.708` acessos RAM + `16 × 50 = 800` ciclos de disco) | `Instruções = 2.926`
 - `AWT = 2.309,1250` ciclos | `ATT = 2.590,8750` ciclos | `Throughput = 3,5492 proc/1000c` | `IPC = 0,6491`
 
-| Núcleos | Política | Modo | Makespan (ciclos) | Speedup $S(n)=T_1/T_n$ | Speedup vs. Baseline | Ef. Paralela $S(n)/n$ (%) | Throughput (proc/1000c) | Utilização CPU (%) | Eficiência Útil (%) |
-|---:|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | FCFS | NP | 5.748 | 1,00× | 0,78× | 100,0% | 2,7836 | 100,00% | 64,51% |
-| 1 | FCFS | Preempt. | 12.780 | 1,00× | 0,35× | 100,0% | 1,2520 | 100,00% | 29,01% |
-| 1 | SJN | NP | 5.748 | 1,00× | 0,78× | 100,0% | 2,7836 | 100,00% | 64,51% |
-| 1 | SJN | Preempt. | 5.748 | 1,00× | 0,78× | 100,0% | 2,7836 | 100,00% | 64,51% |
-| 1 | RR | NP | 5.748 | 1,00× | 0,78× | 100,0% | 2,7836 | 100,00% | 64,51% |
-| 1 | RR | Preempt. | 12.780 | 1,00× | 0,35× | 100,0% | 1,2520 | 100,00% | 29,01% |
-| 1 | PRIORITY | NP | 5.748 | 1,00× | 0,78× | 100,0% | 2,7836 | 100,00% | 64,51% |
-| 1 | PRIORITY | Preempt. | 12.804 | 1,00× | 0,35× | 100,0% | 1,2496 | 100,00% | 28,96% |
-| 2 | FCFS | NP | 2.972 | 1,93× | 1,52× | 96,7% | 5,3836 | 96,64% | 62,38% |
-| 2 | FCFS | Preempt. | 6.232 | 2,05× | 0,72× | 102,5% | 2,5674 | 99,84% | 29,75% |
-| 2 | SJN | NP | 2.937 | 1,96× | 1,53× | 97,9% | 5,4477 | 97,79% | 63,13% |
-| 2 | SJN | Preempt. | 2.937 | 1,96× | 1,53× | 97,9% | 5,4477 | 97,79% | 63,13% |
-| 2 | RR | NP | 2.972 | 1,93× | 1,52× | 96,7% | 5,3836 | 96,64% | 62,38% |
-| 2 | RR | Preempt. | 6.232 | 2,05× | 0,72× | 102,5% | 2,5674 | 99,84% | 29,75% |
-| 2 | PRIORITY | NP | 2.924 | 1,97× | 1,54× | 98,3% | 5,4720 | 98,22% | 63,41% |
-| 2 | PRIORITY | Preempt. | 6.308 | 2,03× | 0,71× | 101,5% | 2,5365 | 99,65% | 29,39% |
-| 4 | FCFS | NP | 1.582 | 3,63× | 2,85× | 90,8% | 10,1138 | 90,64% | 58,60% |
-| 4 | FCFS | Preempt. | 2.841 | 4,50× | 1,59× | 112,5% | 5,6318 | 98,20% | 32,63% |
-| 4 | SJN | NP | 1.491 | 3,86× | 3,02× | 96,4% | 10,7311 | 96,18% | 62,17% |
-| 4 | SJN | Preempt. | 1.491 | 3,86× | 3,02× | 96,4% | 10,7311 | 96,18% | 62,17% |
-| 4 | RR | NP | 1.582 | 3,63× | 2,85× | 90,8% | 10,1138 | 90,64% | 58,60% |
-| 4 | RR | Preempt. | 2.841 | 4,50× | 1,59× | 112,5% | 5,6318 | 98,20% | 32,63% |
-| 4 | PRIORITY | NP | 1.578 | 3,64× | 2,86× | 91,1% | 10,1394 | 90,87% | 58,75% |
-| 4 | PRIORITY | Preempt. | 2.455 | 5,22× | 1,84× | 130,4% | 6,5173 | 97,80% | 37,76% |
-| 8 | FCFS | NP | 928 | 6,19× | 4,86× | 77,4% | 17,2414 | 77,05% | 49,95% |
-| 8 | FCFS | Preempt. | 1.143 | 11,18× | 3,94× | 139,8% | 13,9983 | 88,28% | 40,55% |
-| 8 | SJN | NP | 985 | 5,84× | 4,58× | 72,9% | 16,2437 | 72,84% | 47,06% |
-| 8 | SJN | Preempt. | 985 | 5,84× | 4,58× | 72,9% | 16,2437 | 72,84% | 47,06% |
-| 8 | RR | NP | 928 | 6,19× | 4,86× | 77,4% | 17,2414 | 77,05% | 49,95% |
-| 8 | RR | Preempt. | 1.143 | 11,18× | 3,94× | 139,8% | 13,9983 | 88,28% | 40,55% |
-| 8 | PRIORITY | NP | 1.026 | 5,60× | 4,39× | 70,0% | 15,5945 | 69,69% | 45,18% |
-| 8 | PRIORITY | Preempt. | 953 | 13,44× | 4,73× | 167,9% | 16,7891 | 84,16% | 48,64% |
+**Definição de speedup:** $S(n) = T_{seq} / T(n)$, com $T_{seq}$ = melhor makespan sequencial do simulador (1 núcleo, não preemptivo = `5.748`). Usar o $T(1)$ de cada política como referência dava $S(8) = 13{,}4$ (> n) para Prioridade preemptiva, porque em 1 núcleo os modos preemptivos com 64 quadros sofrem *thrashing* (297 faults); isso mede o colapso da referência, não ganho paralelo. Com a referência única, **todo $S(n) \le n$**. "Speedup vs. Baseline" = $4.508 / T(n)$.
 
-*(Fração paralela empírica de Amdahl ajustada para FCFS NP em $n=8$: $p = 0,9583$, fração serial efetiva $1 - p = 4,17\%$.)*
+#### 1A — 64 quadros (pressão de memória: o lote toca 99 páginas)
+
+| Núcleos | Política | Modo | Makespan | $S(n)=T_{seq}/T(n)$ | $S(n)/n$ | Speedup vs. Baseline | AWT | ATT | Throughput (proc/1000c) | Utilização (%) | Eficiência Útil (%) | Trocas de Contexto | Page Faults |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | FCFS | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.655,38 | 3.014,62 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | FCFS | P | 12.780 | 0,45× | 45,0% | 0,35× | 8.886,00 | 9.684,75 | 1,2520 | 100,00 | 29,01 | 253 | 297 |
+| 1 | SJN | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.083,06 | 2.442,31 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | SJN | P | 5.748 | 1,00× | 100,0% | 0,78× | 2.083,06 | 2.442,31 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | RR | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.655,38 | 3.014,62 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | RR | P | 12.780 | 0,45× | 45,0% | 0,35× | 8.886,00 | 9.684,75 | 1,2520 | 100,00 | 29,01 | 253 | 297 |
+| 1 | PRIORITY | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.428,12 | 2.787,38 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | PRIORITY | P | 12.780 | 0,45× | 45,0% | 0,35× | 8.869,06 | 9.667,81 | 1,2520 | 100,00 | 29,01 | 253 | 297 |
+| 2 | FCFS | NP | 2.972 | 1,93× | 96,7% | 1,52× | 1.231,88 | 1.590,88 | 5,3836 | 96,64 | 62,38 | 14 | 99 |
+| 2 | FCFS | P | 6.232 | 0,92× | 46,1% | 0,72× | 3.959,81 | 4.737,56 | 2,5674 | 99,84 | 29,75 | 249 | 282 |
+| 2 | SJN | NP | 2.937 | 1,96× | 97,9% | 1,53× | 952,06 | 1.311,06 | 5,4477 | 97,79 | 63,13 | 14 | 99 |
+| 2 | SJN | P | 2.937 | 1,96× | 97,9% | 1,53× | 952,06 | 1.311,06 | 5,4477 | 97,79 | 63,13 | 14 | 99 |
+| 2 | RR | NP | 2.972 | 1,93× | 96,7% | 1,52× | 1.231,88 | 1.590,88 | 5,3836 | 96,64 | 62,38 | 14 | 99 |
+| 2 | RR | P | 6.232 | 0,92× | 46,1% | 0,72× | 3.959,81 | 4.737,56 | 2,5674 | 99,84 | 29,75 | 249 | 282 |
+| 2 | PRIORITY | NP | 2.924 | 1,97× | 98,3% | 1,54× | 1.099,81 | 1.458,81 | 5,4720 | 98,22 | 63,41 | 14 | 99 |
+| 2 | PRIORITY | P | 6.305 | 0,91× | 45,6% | 0,71× | 3.953,00 | 4.738,00 | 2,5377 | 99,60 | 29,41 | 248 | 285 |
+| 4 | FCFS | NP | 1.582 | 3,63× | 90,8% | 2,85× | 489,12 | 847,62 | 10,1138 | 90,64 | 58,60 | 12 | 99 |
+| 4 | FCFS | P | 2.841 | 2,02× | 50,6% | 1,59× | 1.432,38 | 2.129,88 | 5,6318 | 98,20 | 32,63 | 238 | 241 |
+| 4 | SJN | NP | 1.491 | 3,86× | 96,4% | 3,02× | 379,31 | 737,81 | 10,7311 | 96,18 | 62,17 | 12 | 99 |
+| 4 | SJN | P | 1.491 | 3,86× | 96,4% | 3,02× | 379,31 | 737,81 | 10,7311 | 96,18 | 62,17 | 12 | 99 |
+| 4 | RR | NP | 1.582 | 3,63× | 90,8% | 2,85× | 489,12 | 847,62 | 10,1138 | 90,64 | 58,60 | 12 | 99 |
+| 4 | RR | P | 2.841 | 2,02× | 50,6% | 1,59× | 1.432,38 | 2.129,88 | 5,6318 | 98,20 | 32,63 | 238 | 241 |
+| 4 | PRIORITY | NP | 1.578 | 3,64× | 91,1% | 2,86× | 440,56 | 799,06 | 10,1394 | 90,87 | 58,75 | 12 | 99 |
+| 4 | PRIORITY | P | 2.379 | 2,42× | 60,4% | 1,89× | 1.122,88 | 1.708,62 | 6,7255 | 98,49 | 38,97 | 201 | 189 |
+| 8 | FCFS | NP | 928 | 6,19× | 77,4% | 4,86× | 130,19 | 487,69 | 17,2414 | 77,05 | 49,95 | 8 | 99 |
+| 8 | FCFS | P | 1.143 | 5,03× | 62,9% | 3,94× | 266,31 | 770,81 | 13,9983 | 88,28 | 40,55 | 191 | 146 |
+| 8 | SJN | NP | 985 | 5,84× | 72,9% | 4,58× | 122,75 | 481,50 | 16,2437 | 72,84 | 47,06 | 8 | 100 |
+| 8 | SJN | P | 985 | 5,84× | 72,9% | 4,58× | 122,75 | 481,50 | 16,2437 | 72,84 | 47,06 | 8 | 100 |
+| 8 | RR | NP | 928 | 6,19× | 77,4% | 4,86× | 130,19 | 487,69 | 17,2414 | 77,05 | 49,95 | 8 | 99 |
+| 8 | RR | P | 1.143 | 5,03× | 62,9% | 3,94× | 266,31 | 770,81 | 13,9983 | 88,28 | 40,55 | 191 | 146 |
+| 8 | PRIORITY | NP | 1.026 | 5,60× | 70,0% | 4,39× | 143,50 | 501,00 | 15,5945 | 69,69 | 45,18 | 8 | 99 |
+| 8 | PRIORITY | P | 1.005 | 5,72× | 71,5% | 4,49× | 168,81 | 560,06 | 15,9204 | 77,86 | 46,12 | 63 | 109 |
+
+#### 1B — Sem pressão de memória (4064 quadros; só os 99 *compulsory faults*) — isola o efeito do escalonador
+
+| Núcleos | Política | Modo | Makespan | $S(n)=T_{seq}/T(n)$ | $S(n)/n$ | Speedup vs. Baseline | AWT | ATT | Throughput (proc/1000c) | Utilização (%) | Eficiência Útil (%) | Trocas de Contexto | Page Faults |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | FCFS | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.655,38 | 3.014,62 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | FCFS | P | 6.700 | 0,86× | 85,8% | 0,67× | 4.769,75 | 5.188,50 | 2,3881 | 100,00 | 55,34 | 253 | 99 |
+| 1 | SJN | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.083,06 | 2.442,31 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | SJN | P | 5.748 | 1,00× | 100,0% | 0,78× | 2.083,06 | 2.442,31 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | RR | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.655,38 | 3.014,62 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | RR | P | 6.700 | 0,86× | 85,8% | 0,67× | 4.769,75 | 5.188,50 | 2,3881 | 100,00 | 55,34 | 253 | 99 |
+| 1 | PRIORITY | NP | 5.748 | 1,00× | 100,0% | 0,78× | 2.428,12 | 2.787,38 | 2,7836 | 100,00 | 64,51 | 15 | 99 |
+| 1 | PRIORITY | P | 6.712 | 0,86× | 85,6% | 0,67× | 4.760,12 | 5.179,62 | 2,3838 | 100,00 | 55,24 | 256 | 99 |
+| 2 | FCFS | NP | 2.972 | 1,93× | 96,7% | 1,52× | 1.231,88 | 1.590,88 | 5,3836 | 96,64 | 62,38 | 14 | 99 |
+| 2 | FCFS | P | 3.344 | 1,72× | 85,9% | 1,35× | 2.175,12 | 2.592,38 | 4,7847 | 99,82 | 55,44 | 247 | 99 |
+| 2 | SJN | NP | 2.937 | 1,96× | 97,9% | 1,53× | 952,06 | 1.311,06 | 5,4477 | 97,79 | 63,13 | 14 | 99 |
+| 2 | SJN | P | 2.937 | 1,96× | 97,9% | 1,53× | 952,06 | 1.311,06 | 5,4477 | 97,79 | 63,13 | 14 | 99 |
+| 2 | RR | NP | 2.972 | 1,93× | 96,7% | 1,52× | 1.231,88 | 1.590,88 | 5,3836 | 96,64 | 62,38 | 14 | 99 |
+| 2 | RR | P | 3.344 | 1,72× | 85,9% | 1,35× | 2.175,12 | 2.592,38 | 4,7847 | 99,82 | 55,44 | 247 | 99 |
+| 2 | PRIORITY | NP | 2.924 | 1,97× | 98,3% | 1,54× | 1.099,81 | 1.458,81 | 5,4720 | 98,22 | 63,41 | 14 | 99 |
+| 2 | PRIORITY | P | 3.331 | 1,73× | 86,3% | 1,35× | 2.090,12 | 2.504,38 | 4,8034 | 99,49 | 55,66 | 235 | 99 |
+| 4 | FCFS | NP | 1.582 | 3,63× | 90,8% | 2,85× | 489,12 | 847,62 | 10,1138 | 90,64 | 58,60 | 12 | 99 |
+| 4 | FCFS | P | 1.704 | 3,37× | 84,3% | 2,65× | 880,25 | 1.297,00 | 9,3897 | 97,83 | 54,40 | 245 | 99 |
+| 4 | SJN | NP | 1.491 | 3,86× | 96,4% | 3,02× | 379,31 | 737,81 | 10,7311 | 96,18 | 62,17 | 12 | 99 |
+| 4 | SJN | P | 1.491 | 3,86× | 96,4% | 3,02× | 379,31 | 737,81 | 10,7311 | 96,18 | 62,17 | 12 | 99 |
+| 4 | RR | NP | 1.582 | 3,63× | 90,8% | 2,85× | 489,12 | 847,62 | 10,1138 | 90,64 | 58,60 | 12 | 99 |
+| 4 | RR | P | 1.704 | 3,37× | 84,3% | 2,65× | 880,25 | 1.297,00 | 9,3897 | 97,83 | 54,40 | 245 | 99 |
+| 4 | PRIORITY | NP | 1.578 | 3,64× | 91,1% | 2,86× | 440,56 | 799,06 | 10,1394 | 90,87 | 58,75 | 12 | 99 |
+| 4 | PRIORITY | P | 1.647 | 3,49× | 87,2% | 2,74× | 733,38 | 1.130,12 | 9,7146 | 96,36 | 56,28 | 165 | 99 |
+| 8 | FCFS | NP | 928 | 6,19× | 77,4% | 4,86× | 130,19 | 487,69 | 17,2414 | 77,05 | 49,95 | 8 | 99 |
+| 8 | FCFS | P | 881 | 6,52× | 81,6% | 5,12× | 240,75 | 648,75 | 18,1612 | 92,62 | 52,61 | 210 | 99 |
+| 8 | SJN | NP | 985 | 5,84× | 72,9% | 4,58× | 121,50 | 479,00 | 16,2437 | 72,59 | 47,06 | 8 | 99 |
+| 8 | SJN | P | 985 | 5,84× | 72,9% | 4,58× | 121,50 | 479,00 | 16,2437 | 72,59 | 47,06 | 8 | 99 |
+| 8 | RR | NP | 928 | 6,19× | 77,4% | 4,86× | 130,19 | 487,69 | 17,2414 | 77,05 | 49,95 | 8 | 99 |
+| 8 | RR | P | 881 | 6,52× | 81,6% | 5,12× | 240,75 | 648,75 | 18,1612 | 92,62 | 52,61 | 210 | 99 |
+| 8 | PRIORITY | NP | 1.026 | 5,60× | 70,0% | 4,39× | 143,50 | 501,00 | 15,5945 | 69,69 | 45,18 | 8 | 99 |
+| 8 | PRIORITY | P | 946 | 6,08× | 76,0% | 4,77× | 169,19 | 541,44 | 16,9133 | 78,70 | 49,00 | 67 | 99 |
+
+*(Sem pressão de memória o custo da preempção é só troca de contexto: em 1 núcleo, RR/FCFS preemptivo = `5.748 + (253 − 15) × 4 = 6.700` ciclos, exatamente. Com 8 núcleos, o modo preemptivo fica **mais rápido** que o NP (`881` vs `928`), porque o rodízio evita que os jobs longos fiquem para o fim — cauda menor.)*
 
 ---
 
 ### Tabela 2 — Comparação dos 4 Escalonadores em 4 Núcleos (Não Preemptivo vs. Preemptivo, `frames=64, LRU, Q=15`)
 
-| Política | Modo | Makespan | AWT (ciclos) | ATT (ciclos) | Tempo Resposta (ciclos) | Jain Fairness | Context Switches | Migrações | Page Faults | Swap-Outs |
+| Política | Modo | Makespan | AWT | ATT | Resposta | Jain | Trocas de Contexto | Migrações | Page Faults | Swap-Outs |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **FCFS** | Não Preemptivo | 1.582 | 489,1250 | 847,6250 | 492,1250 | 0,5488 | 12 | 0 | 99 | 0 |
-| **FCFS** | Preemptivo (`Q=15`) | 2.841 | 1.432,3750 | 2.129,8750 | 93,7500 | 0,9378 | 238 | 171 | 241 | 143 |
-| **SJN** | Não Preemptivo | **1.491** | **379,3125** | **737,8125** | 382,3125 | 0,8843 | 12 | 0 | 99 | 0 |
-| **SJN / SRTN** | Preemptivo (`Q=15`) | **1.491** | **379,3125** | **737,8125** | 382,3125 | 0,8843 | 12 | 0 | 99 | 0 |
-| **Round Robin** | Não Preemptivo ($Q\to\infty$) | 1.582 | 489,1250 | 847,6250 | 492,1250 | 0,5488 | 12 | 0 | 99 | 0 |
-| **Round Robin** | Preemptivo (`Q=15`) | 2.841 | 1.432,3750 | 2.129,8750 | **93,7500** | **0,9378** | 238 | 171 | 241 | 143 |
-| **Prioridade** | Não Preemptivo | 1.578 | 440,5625 | 799,0625 | 443,5625 | 0,7365 | 12 | 0 | 99 | 0 |
-| **Prioridade** | Preemptivo (`Q=15`, Aging) | 2.455 | 1.155,9375 | 1.756,1875 | 99,1250 | 0,9326 | 204 | 156 | 196 | 97 |
+| FCFS | NP | 1.582 | 489,1250 | 847,6250 | 492,1250 | 0,5488 | 12 | 0 | 99 | 0 |
+| FCFS | P (Q=15) | 2.841 | 1.432,3750 | 2.129,8750 | 93,7500 | 0,9378 | 238 | 171 | 241 | 143 |
+| SJN | NP | 1.491 | 379,3125 | 737,8125 | 382,3125 | 0,8843 | 12 | 0 | 99 | 0 |
+| SJN | P (Q=15) | 1.491 | 379,3125 | 737,8125 | 382,3125 | 0,8843 | 12 | 0 | 99 | 0 |
+| RR | NP | 1.582 | 489,1250 | 847,6250 | 492,1250 | 0,5488 | 12 | 0 | 99 | 0 |
+| RR | P (Q=15) | 2.841 | 1.432,3750 | 2.129,8750 | 93,7500 | 0,9378 | 238 | 171 | 241 | 143 |
+| PRIORITY | NP | 1.578 | 440,5625 | 799,0625 | 443,5625 | 0,7365 | 12 | 0 | 99 | 0 |
+| PRIORITY | P (Q=15) | 2.379 | 1.122,8750 | 1.708,6250 | 99,1250 | 0,9283 | 201 | 150 | 189 | 90 |
 
 > **Nota conceitual importante (SJN vs. SRTN em lote fixo `t=0`):** Como todos os 16 processos chegam em `t=0`, o despacho inicial já ordena por `estimatedBurst` crescente. Durante a execução, `remainingBurst = max(1, estimatedBurst - cpuBusyCycles)` decresce monotonicamente, permanecendo sempre $\le$ ao `remainingBurst` de qualquer processo ainda em `READY` — inclusive para `job06_long_cpu_srtn` (cujo burst estimado `180` satura em `1` após 180 ciclos). Por isso, em lote fixo `t=0`, SRTN coincide com SJN NP; a capacidade preemptiva real do SRTN é comprovada unitariamente em `tests/test_scheduler.cpp` (`testSJNPreemptiveSRTN`). Analogamente, `FCFS Preemptivo` com quantum `Q=15` converge estruturalmente para `Round Robin (Q=15)`.
 
@@ -303,33 +369,37 @@ Ordem exata de admissão em `t = 0` (`workloads/lote_principal/batch.list` — l
 
 ### Tabela 3 — Estudo de Aging: Prioridade Preemptiva (`Aging ON` vs. `--no-aging`, `Q=15, agingInterval=30, frames=64, LRU`)
 
-| Núcleos | Aging | Makespan | AWT Global | ATT Global | Resposta Global | Resposta Média P5 (Máx. P5) | Resposta Média P1 | Jain Fairness | Context Switches | Page Faults (Swap-Outs) |
+| Núcleos | Aging | Makespan | AWT | ATT | Resposta | Resposta média P5 (máx.) | Resposta média P1 | Jain | Trocas de Contexto | Page Faults (Swap-Outs) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | **ON** (`K=30`) | 12.804 | 8.881,0000 | 9.681,2500 | **479,1250** | **454,3 (889)** | 316,0 | **0,9464** | 259 | 297 (205) |
-| 1 | **OFF** (`--no-aging`) | 6.604 | 3.042,1250 | 3.454,8750 | 2.416,8125 | 4.848,3 (4.908) | 59,7 | 0,6420 | 229 | 99 (0) |
-| 2 | **ON** (`K=30`) | 6.308 | 3.956,1875 | 4.741,9375 | **222,1875** | **250,3 (396)** | 98,3 | **0,9531** | 251 | 285 (193) |
-| 2 | **OFF** (`--no-aging`) | 3.163 | 1.252,8750 | 1.647,3750 | 1.123,6875 | 2.263,3 (2.293) | 19,7 | 0,6366 | 156 | 99 (0) |
-| 4 | **ON** (`K=30`) | 2.455 | 1.155,9375 | 1.756,1875 | **99,1250** | **177,7 (217)** | **0,0** | **0,9326** | 204 | 196 (97) |
-| 4 | **OFF** (`--no-aging`) | 1.611 | 484,9375 | 852,9375 | 418,6250 | 945,3 (974) | **0,0** | 0,7829 | 50 | 99 (0) |
+| 1 | ON | 12.780 | 8.869,0625 | 9.667,8125 | 479,1250 | 454,3 (889) | 316,0 | 0,9457 | 253 | 297 (205) |
+| 1 | OFF | 6.604 | 3.042,1250 | 3.454,8750 | 2.416,8125 | 4.848,3 (4908) | 59,7 | 0,6420 | 229 | 99 (0) |
+| 2 | ON | 6.305 | 3.953,0000 | 4.738,0000 | 222,1875 | 250,3 (396) | 98,3 | 0,9527 | 248 | 285 (193) |
+| 2 | OFF | 3.163 | 1.252,8750 | 1.647,3750 | 1.123,6875 | 2.263,3 (2293) | 19,7 | 0,6366 | 156 | 99 (0) |
+| 4 | ON | 2.379 | 1.122,8750 | 1.708,6250 | 99,1250 | 177,7 (217) | 0,0 | 0,9283 | 201 | 189 (90) |
+| 4 | OFF | 1.611 | 484,9375 | 852,9375 | 418,6250 | 945,3 (974) | 0,0 | 0,7829 | 50 | 99 (0) |
+
+*(Trade-off a discutir: o aging reduz a resposta média dos P5 em até 10,7× e eleva Jain de ~0,64 para ~0,95, mas em 1–2 núcleos quase dobra o makespan (`12.780` vs `6.604`), porque as promoções mantêm todos os 16 working sets ativos ao mesmo tempo nos 64 quadros (297 vs 99 faults). Sem aging, a Prioridade preemptiva quase não preempta (os P1–P2 rodam até o fim).)*
+
 
 ---
 
 ### Tabela 4 — Sensibilidade ao Quantum (`Q = 5, 10, 15, 25, 50, 100`, 4 Núcleos, `frames=64, LRU, cs=4`)
 
-| Política | Quantum $Q$ | Makespan | AWT (ciclos) | ATT (ciclos) | Resposta (ciclos) | Context Switches | Eficiência Útil (%) | Page Faults | Dirty WB | Jain Fairness |
+| Política | Q | Makespan | AWT | ATT | Resposta | Trocas de Contexto | Eficiência Útil (%) | Page Faults | Dirty WB | Jain |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **RR** | 5 | 3.593 | 1.803,8125 | 2.694,3125 | **73,5000** | 690 | 25,80% | 288 | 101 | 0,9541 |
-| **RR** | 10 | 3.065 | 1.532,5000 | 2.292,5000 | 87,1250 | 358 | 30,24% | 258 | 93 | 0,9574 |
-| **RR** | 15 | 2.841 | 1.432,3750 | 2.129,8750 | 93,7500 | 238 | 32,63% | 241 | 84 | 0,9378 |
-| **RR** | 25 | 2.906 | 1.452,1250 | 2.170,8750 | 128,5000 | 148 | 31,90% | 266 | 94 | **0,9593** |
-| **RR** | 50 | 3.175 | 1.538,2500 | 2.327,7500 | 181,9375 | 76 | 29,20% | 311 | 120 | 0,8652 |
-| **RR** | 100 | **2.514** | **1.218,0000** | **1.834,0000** | 238,1875 | **42** | **36,87%** | **227** | **72** | 0,9542 |
-| **Prioridade** | 5 | **1.823** | **750,8750** | **1.191,8750** | **76,6875** | 327 | **50,85%** | **101** | **1** | 0,8397 |
-| **Prioridade** | 10 | 2.038 | 901,0625 | 1.397,5625 | 92,8125 | 249 | 45,49% | 137 | 25 | 0,9053 |
-| **Prioridade** | 15 | 2.455 | 1.155,9375 | 1.756,1875 | 99,1250 | 204 | 37,76% | 196 | 58 | 0,9326 |
-| **Prioridade** | 25 | 2.887 | 1.412,4375 | 2.121,9375 | 132,3125 | 141 | 32,11% | 262 | 92 | **0,9610** |
-| **Prioridade** | 50 | 3.005 | 1.406,1250 | 2.153,1250 | 186,9375 | 76 | 30,85% | 292 | 105 | 0,6973 |
-| **Prioridade** | 100 | 2.339 | 1.105,6250 | 1.685,6250 | 234,0000 | **43** | 39,63% | 209 | 61 | 0,7755 |
+| RR | 5 | 3.593 | 1.803,8125 | 2.694,3125 | 73,5000 | 690 | 25,80 | 288 | 101 | 0,9541 |
+| RR | 10 | 3.065 | 1.532,5000 | 2.292,5000 | 87,1250 | 358 | 30,24 | 258 | 93 | 0,9574 |
+| RR | 15 | 2.841 | 1.432,3750 | 2.129,8750 | 93,7500 | 238 | 32,63 | 241 | 84 | 0,9378 |
+| RR | 25 | 2.906 | 1.452,1250 | 2.170,8750 | 128,5000 | 148 | 31,90 | 266 | 94 | 0,9593 |
+| RR | 50 | 3.175 | 1.538,2500 | 2.327,7500 | 181,9375 | 76 | 29,20 | 311 | 120 | 0,8652 |
+| RR | 100 | 2.514 | 1.218,0000 | 1.834,0000 | 238,1875 | 42 | 36,87 | 227 | 72 | 0,9542 |
+| PRIORITY | 5 | 1.827 | 747,0625 | 1.186,5625 | 76,6875 | 301 | 50,74 | 105 | 1 | 0,8433 |
+| PRIORITY | 10 | 1.929 | 844,1250 | 1.318,6250 | 92,8125 | 236 | 48,06 | 129 | 18 | 0,8976 |
+| PRIORITY | 15 | 2.379 | 1.122,8750 | 1.708,6250 | 99,1250 | 201 | 38,97 | 189 | 54 | 0,9283 |
+| PRIORITY | 25 | 2.887 | 1.413,5625 | 2.122,5625 | 132,3125 | 139 | 32,11 | 262 | 92 | 0,9607 |
+| PRIORITY | 50 | 3.005 | 1.406,1250 | 2.153,1250 | 186,9375 | 76 | 30,85 | 292 | 105 | 0,6973 |
+| PRIORITY | 100 | 2.339 | 1.105,6250 | 1.685,6250 | 234,0000 | 43 | 39,63 | 209 | 61 | 0,7755 |
+
 
 ---
 
@@ -384,13 +454,15 @@ Ordem exata de admissão em `t = 0` (`workloads/lote_principal/batch.list` — l
 
 ### `fig1_multicore_vs_baseline.{png,pdf}` — Escalabilidade Multicore vs. Baseline Single-Core
 - **Por que 1-core multicore (`5.748` ciclos NP) é mais lento que o baseline (`4.508` ciclos)?** O baseline cobra apenas `1` acesso fixo de disco de `50` ciclos por job (`16 × 50 = 800` ciclos), ao passo que a MMU Tanenbaum realiza carga sob demanda por página (`99` *compulsory page faults* × `20` ciclos = `1.980` ciclos + `15 × 4 = 60` ciclos de troca de contexto). Já com **2 núcleos**, o simulador multicore supera o baseline em **1,52×–1,54×** (`2.924–2.972` vs. `4.508`), atingindo **3,02×** em 4 núcleos (`SJN: 1.491`) e **4,86×** em 8 núcleos (`FCFS/RR NP: 928`, throughput `17,24` vs. `3,55 proc/1000c`).
-- **Speedup superlinear nos modos preemptivos (`RR` e `Prioridade`):** Em `n=1`, `RR` (`12.780` ciclos) e `Prioridade` (`12.804` ciclos) mantêm os 16 processos ativos simultaneamente disputando `64` frames (demanda total = `99` páginas → `297` faults e `106` *dirty write-backs*). Ao escalar para `4` e `8` núcleos, processos concluem e liberam seus quadros muito mais cedo (`releaseProcessFrames`), reduzindo drasticamente a contenção de working set (`297 → 241 → 146` faults em RR; `297 → 196 → 112` em Prioridade) e gerando **speedup superlinear** (`4,50×` em 4 cores e `11,18×` em 8 cores no RR; `5,22×` e `13,44×` na Prioridade) — fenômeno análogo ao *cache-size superlinear speedup* da literatura de sistemas paralelos.
-- **Cauda de Amdahl em 8 núcleos:** Nos modos não preemptivos, a eficiência paralela cai de `90,8%–96,4%` (4 cores) para `70,0%–77,4%` (8 cores; ajuste de Amdahl $p = 0,9583$, fração serial efetiva `4,17%`). Com apenas 16 processos e 8 núcleos (2 processos/núcleo em média), os jobs mais longos (`job16_mem_stream_heavy` com `328` busy + `280` stall = `608` ciclos e `job08` com `463` ciclos) criam uma cauda de ociosidade ao final do lote, deixando parte dos 8 núcleos em `IDLE`.
+- **Speedup em relação à execução sequencial (painel b):** usando a referência única $T_{seq} = 5.748$, os modos não preemptivos atingem $S(4) = 3{,}63$–$3{,}86$ e $S(8) = 5{,}60$–$6{,}19$, e a curva do FCFS contra o baseline original chega a $4{,}86\times$ em 8 núcleos. Nenhum ponto passa de $S = n$ (o script de figuras avisa se isso ocorrer). **Não usar** $T(1)$ da própria política preemptiva como referência: com 64 quadros, RR/Prioridade em 1 núcleo mantêm os 16 working sets (99 páginas) disputando 64 quadros e sofrem *thrashing* (297 faults, makespan 12.780), o que produziria "speedups" de 11–13× em 8 núcleos que refletem o colapso da referência, não paralelismo. Esse efeito merece um parágrafo próprio no artigo (é real e explicável: com mais núcleos os processos terminam antes e liberam quadros — `297 → 241 → 146` faults no RR).
+- **Escalonador isolado da memória (Tabela 1B):** sem pressão de memória, o custo do modo preemptivo em 1 núcleo é exatamente a troca de contexto (`6.700 = 5.748 + 238 × 4`). Em 8 núcleos o RR preemptivo fica até **mais rápido** que o NP (`881` vs `928`), pois o rodízio não deixa os jobs longos para o final.
+- **Cauda (makespan) em 8 núcleos:** com 16 processos e 8 núcleos (2 por núcleo), a eficiência paralela cai para `70,0%–77,4%` nos modos NP: os jobs mais longos (`job16_mem_stream_heavy`, `328` busy + `280` stall; `job08`, `423` busy + `40` stall) formam a cauda com núcleos `IDLE`. O **SJN em 8 núcleos é pior que o FCFS** (`985` vs `928`): ao deixar os jobs longos por último, ele maximiza a cauda (é o oposto da heurística LPT de *makespan*), embora continue tendo o menor AWT/ATT — bom exemplo de métrica de usuário vs. métrica de sistema.
 
 ### `fig2_schedulers_comparison.{png,pdf}` — Comparação das 4 Políticas × 2 Modos (4 Núcleos)
 - **Efeito Comboio no FCFS vs. Otimalidade do SJN:** Como o lote coloca 4 jobs longos CPU-bound na frente (`PIDs 1..4`), o FCFS NP impõe `AWT = 489,13` e `ATT = 847,63` ciclos (com os 4 jobs curtos `PIDs 7..10` esperando `442..548` ciclos para rodar apenas `32..47` ciclos!). O **SJN** despacha primeiro os 4 jobs curtos (espera `0` ciclos), reduzindo o AWT em **22,5%** (`379,31`), o ATT em **13,0%** (`737,81`), o makespan em **5,8%** (`1.491` vs. `1.582`) e elevando a Justiça de Jain de `0,5488` para `0,8843`.
 - **Trade-off Preempção vs. Throughput/Retorno:** No modo preemptivo (`Q=15`), **Round Robin** derruba o tempo médio de resposta em **5,2×** (`93,75` vs. `492,13` ciclos no FCFS NP) e maximiza a justiça (`Jain = 0,9378`), porém eleva AWT (`1.432,38`) e ATT (`2.129,88`) devido à soma de `238` trocas de contexto (`952` ciclos de CS) e `142` page faults adicionais por competição de working set.
-- **Prioridade Preemptiva com Aging (`makespan = 2.455`, `ATT = 1.756,19`, `Resp = 99,13`, `Jain = 0,9326`):** entrega o melhor equilíbrio no modo preemptivo — resposta quase idêntica ao RR (`+5,4` ciclos), com **17,5% menor ATT** e **13,6% menor makespan** que o RR, pois conclui jobs de alta prioridade antes e reduz pressão de frames (`196` vs. `241` faults).
+- **Prioridade Preemptiva com Aging (`makespan = 2.379`, `ATT = 1.708,63`, `Resp = 99,13`, `Jain = 0,9283`):** melhor equilíbrio no modo preemptivo — resposta quase idêntica ao RR (`+5,4` ciclos), com **19,8% menor ATT** e **16,3% menor makespan** que o RR, pois conclui antes os jobs de alta prioridade e reduz a pressão de quadros (`189` vs. `241` faults).
+- **Painéis (c)/(d), sem pressão de memória:** a penalidade do modo preemptivo cai pela metade (RR: AWT `880` vs `1.432`; ATT `1.297` vs `2.130`), mostrando que cerca de metade do custo da preempção nos painéis (a)/(b) vem da competição por quadros e não da troca de contexto em si.
 
 ### `fig3_cpu_util_efficiency.{png,pdf}` — Utilização da CPU e Decomposição de Eficiência por Núcleo
 - **Separação entre Utilização Total e Eficiência Útil:** No RR 4 cores com `64` frames (`results/gantt/rr_4cores/cores.csv`), a utilização média é **98,20%** (`Core 0: 100%, Core 1: 98,1%, Core 2: 96,0%, Core 3: 98,8%`), mas a **eficiência útil** é apenas **32,63%** (`busy = 3.708`), pois **57,2% dos ciclos são `MEM_STALL`** (`6.500` ciclos totais) e **8,4% são `CONTEXT_SWITCH`** (`952` ciclos).
@@ -399,7 +471,7 @@ Ordem exata de admissão em `t = 0` (`workloads/lote_principal/batch.list` — l
 
 ### `fig4_quantum_sensitivity.{png,pdf}` — Sensibilidade ao Quantum (`Q = 5..100`, 4 Núcleos)
 - **Comportamento no Round Robin:** Com `Q = 5` (quantum muito pequeno frente a `cs_cost = 4`), ocorrem **690 trocas de contexto** (`2.760` ciclos de CS, eficiência útil cai para `25,80%`), embora o tempo de resposta seja mínimo (`73,50` ciclos). Em `Q = 15`, as trocas caem 2,9× (`238`), melhorando makespan (`3.593 → 2.841`) e ATT (`2.694 → 2.130`). Em `Q = 50`, surge um vale não-monotônico (`makespan = 3.175`, `311` faults) pela sincronização desfavorável entre fatias longas dos jobs de varredura de memória competindo pelos `64` frames; em `Q = 100`, o comportamento aproxima-se do não preemptivo (`42` CS, makespan `2.514`, mas tempo de resposta sobe 3,2× para `238,19`).
-- **Interação Quantum × Aging na Prioridade:** Com `Q = 5` e `agingInterval = 30`, o `Priority` surpreende com melhor makespan (`1.823`) e apenas `101` page faults (`1` *dirty write-back*) — porque o quantum curto faz jobs de alta prioridade (como os 4 jobs curtos) progredirem e concluírem antes de os jobs P5 acumularem promoções suficientes para inflar o conjunto de trabalho concorrente! À medida que `Q` cresce para `25–50`, a demora libera múltiplas promoções de *aging* simultâneas, elevando faults (`262–292`) e makespan (`2.887–3.005`), voltando a cair em `Q = 100` (`2.339`) quando jobs concluem dentro de poucas fatias.
+- **Interação Quantum × Aging na Prioridade:** com `Q = 5` e `agingInterval = 30`, a Prioridade tem o melhor makespan (`1.827`) e só `105` page faults (`1` *dirty write-back*): o quantum curto faz os jobs de alta prioridade concluírem antes de os jobs P5 acumularem promoções suficientes para inflar o conjunto de trabalho concorrente. Com `Q = 25–50` as promoções de *aging* se acumulam (faults `262–292`, makespan `2.887–3.005`), voltando a cair em `Q = 100` (`2.339`) quando os jobs concluem em poucas fatias.
 
 ### `fig5_memory_policies_belady.{png,pdf}` — Memória Tanenbaum (`FIFO` vs. `LRU` vs. `Clock`) + Anomalia de Belady
 - **Vantagem consistente de LRU e Clock sobre FIFO:** Nos cenários de pressão moderada a média (`M = 12, 48, 64` em RR; `M = 8..32` em FCFS), **LRU supera amplamente o FIFO** por preservar páginas quentes dos 4 jobs de localidade temporal (`job09..job12`) e páginas `.text` compartilhadas em loops — chegando a **-29,7% de page faults** em RR (`M=64`) e **-40,5% em FCFS** (`M=24`).

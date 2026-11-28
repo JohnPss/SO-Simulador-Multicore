@@ -93,7 +93,13 @@ make bench
 
 Executa `scripts/run_experiments.py` (baseline single-core + experimentos de escalabilidade `1/2/4/8` cores, comparação *aging* ON/OFF, sensibilidade ao quantum `Q=5..100`, políticas de memória `FIFO`/`LRU`/`Clock` em `8..64` frames, Anomalia de Belady e traces de Gantt) seguido de `scripts/plot_results.py`, produzindo todos os CSVs em `results/` e as **6 figuras padrão IEEE (PNG 300 DPI + PDF vetorial)** em `results/figures/`.
 
-### 3.5 Limpeza de Artefatos de Build
+### 3.5 Como os Resultados São Validados
+
+- `--self-check` reexecuta cada job no caminho de dados do baseline original (`CPU::step()` legado + RAM linear) e exige `R0..R7`, `PC`, toda a memória lógica e o nº de instruções idênticos — com preempção, migração entre núcleos e swap de páginas. Todos os cenários do Exp 1, os traces de Gantt e os cenários de 8/12 quadros do Exp 3 rodam com ele.
+- `results/exp0_calibration.csv`: com 1 núcleo e custos de page fault/troca de contexto zerados, o makespan multicore (`3708`) e as instruções (`2926`) são iguais aos ciclos de RAM e instruções do baseline; o `make bench` aborta se divergir.
+- `make test` inclui cenários com linha do tempo calculada à mão (RR com troca de contexto; Prioridade + aging) e a Anomalia de Belady na sequência clássica `1,2,3,4,1,2,5,1,2,3,4,5` (FIFO 3→4 quadros: 9→10 faults; LRU: 10→8).
+
+### 3.6 Limpeza de Artefatos de Build
 
 ```bash
 make clean
@@ -232,7 +238,9 @@ F000
 └── results/
     ├── baseline_singlecore.csv       # Métricas por job no modo --legacy (single-core baseline)
     ├── baseline_summary.csv          # Resumo consolidado do baseline single-core
-    ├── exp1_multicore_sched.csv      # Escalabilidade: 1/2/4/8 cores × 4 políticas × 2 modos (32 cenários)
+    ├── exp0_calibration.csv          # 1 core, custos zerados: reproduz exatamente os ciclos de RAM do baseline
+    ├── exp1_multicore_sched.csv      # Escalabilidade: 1/2/4/8 cores × 4 políticas × 2 modos (32 cenários, 64 quadros)
+    ├── exp1_multicore_sched_nopressure.csv # Mesma matriz sem pressão de memória (4064 quadros)
     ├── exp_aging_comparison.csv      # Prioridade preemptiva: Aging ON vs --no-aging (1/2/4 cores)
     ├── exp2_quantum.csv              # Sensibilidade ao quantum (Q = 5..100) em RR e Prioridade
     ├── exp3_memory.csv               # Memória Tanenbaum: frames 8..64 × FIFO/LRU/Clock (RR e FCFS)
