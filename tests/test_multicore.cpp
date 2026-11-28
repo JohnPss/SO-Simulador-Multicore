@@ -912,6 +912,92 @@ void testReporterCSVExportsExactSchemas() {
     std::cout << "[OK] testReporterCSVExportsExactSchemas\n";
 }
 
+// ----------------------------------------------------------------------------
+// Cenários calculados À MÃO (linha do tempo ciclo a ciclo nos comentários).
+// Jobs puramente ALU: 1 ciclo por instrução; pf-cost = 0 (page fault sem stall).
+// ----------------------------------------------------------------------------
+void testHandComputedRoundRobinTimeline() {
+    // 1 núcleo, RR preemptivo Q=4, troca de contexto = 2 ciclos.
+    // A=5 instr, B=12 instr, C=3 instr (todos em t=0, ordem A,B,C).
+    //   1-4  A roda (quantum esgota)       | 5-6  CS -> B | 7-10 B roda
+    //   11-12 CS -> C | 13-15 C roda (fim C=15)
+    //   16-17 CS -> A | 18 A roda (fim A=18)
+    //   19-20 CS -> B | 21-24 B roda; fila vazia -> quantum renovado | 25-28 B (fim B=28)
+    // Espera: A=5..15 (11), B=1..4 + 11..18 (12), C=1..10 (10) -> AWT = 11
+    // Retorno: (18+28+15)/3 = 20,333 | busy=20, cs=8 -> util=100%, eficiência=20/28
+    std::vector<JobData> jobs = {
+        makePureAluJob(1, "A", 5), makePureAluJob(2, "B", 12), makePureAluJob(3, "C", 3)};
+    SimConfig cfg;
+    cfg.numCores = 1;
+    cfg.schedPolicy = SchedulingPolicy::RR;
+    cfg.execMode = ExecutionMode::PREEMPTIVE;
+    cfg.quantum = 4;
+    cfg.contextSwitchCost = 2;
+    cfg.pageFaultCost = 0;
+    cfg.writeBackCost = 0;
+    Kernel k(cfg);
+    CHECK(k.loadBatchFromJobs(jobs));
+    const SimulationResult r = k.run();
+    verifyCycleInvariants(r, "hand_rr");
+    CHECK(r.makespan == 28u);
+    CHECK(r.processes[0].completionCycle == 18u);
+    CHECK(r.processes[1].completionCycle == 28u);
+    CHECK(r.processes[2].completionCycle == 15u);
+    CHECK(r.processes[0].waitingTime == 11u);
+    CHECK(r.processes[1].waitingTime == 12u);
+    CHECK(r.processes[2].waitingTime == 10u);
+    CHECK(r.processes[1].contextSwitches == 2u);
+    CHECK(r.globalMetrics.totalContextSwitches == 4u);
+    CHECK_NEAR(r.globalMetrics.avgWaitingTime, 11.0, 1e-9);
+    CHECK_NEAR(r.globalMetrics.avgTurnaroundTime, 61.0 / 3.0, 1e-9);
+    CHECK_NEAR(r.globalMetrics.avgCpuUtilization, 100.0, 1e-9);
+    CHECK_NEAR(r.globalMetrics.avgUsefulEfficiency, 100.0 * 20.0 / 28.0, 1e-9);
+    CHECK_NEAR(r.globalMetrics.throughputPer1000Cycles, 3000.0 / 28.0, 1e-9);
+    ++g_testsPassed;
+    std::cout << "[OK] testHandComputedRoundRobinTimeline\n";
+}
+
+void testHandComputedPriorityAgingQuantumRenewal() {
+    // 1 núcleo, Prioridade preemptiva, Q=10, aging a cada 27 ciclos em READY, CS=0.
+    // A (prio 1, 200 instr) e B (prio 5, 5 instr).
+    // B envelhece 5->4->3->2->1 nos ciclos 27, 54, 81 e 108. A tem quantum renovado
+    // a cada 10 ciclos (ninguém de prioridade <= 1 pronto); quando B chega a 1 no
+    // ciclo 108, A ainda está no meio da fatia 101..110, logo só é preemptado no
+    // fim dela (ciclo 111). B roda 111..115 (fim=115); A termina em 205.
+    // (Sem a renovação do quantum, A seria preemptado já no ciclo 109.)
+    std::vector<JobData> jobs = {makePureAluJob(1, "A", 200, 1), makePureAluJob(2, "B", 5, 5)};
+    SimConfig cfg;
+    cfg.numCores = 1;
+    cfg.schedPolicy = SchedulingPolicy::PRIORITY;
+    cfg.execMode = ExecutionMode::PREEMPTIVE;
+    cfg.quantum = 10;
+    cfg.agingEnabled = true;
+    cfg.agingInterval = 27;
+    cfg.contextSwitchCost = 0;
+    cfg.pageFaultCost = 0;
+    cfg.writeBackCost = 0;
+    Kernel k(cfg);
+    CHECK(k.loadBatchFromJobs(jobs));
+    const SimulationResult r = k.run();
+    verifyCycleInvariants(r, "hand_prio_aging");
+    CHECK_MSG(r.processes[1].completionCycle == 115u,
+              "B deveria terminar em 115, obtido " + std::to_string(r.processes[1].completionCycle));
+    CHECK(r.processes[1].waitingTime == 110u);
+    CHECK(r.processes[0].completionCycle == 205u);
+    CHECK(r.processes[0].waitingTime == 5u);
+
+    // Sem aging, B só roda depois de A (starvation enquanto A existir).
+    cfg.agingEnabled = false;
+    Kernel k2(cfg);
+    CHECK(k2.loadBatchFromJobs(jobs));
+    const SimulationResult r2 = k2.run();
+    CHECK(r2.processes[0].completionCycle == 200u);
+    CHECK(r2.processes[1].completionCycle == 205u);
+    CHECK(r2.processes[1].waitingTime == 200u);
+    ++g_testsPassed;
+    std::cout << "[OK] testHandComputedPriorityAgingQuantumRenewal\n";
+}
+
 } // namespace
 
 int main() {
@@ -925,6 +1011,8 @@ int main() {
     testSyntheticMultiPageSevereMemoryPressure();
     testKernelAgingPreventsStarvation();
     testReporterCSVExportsExactSchemas();
+    testHandComputedRoundRobinTimeline();
+    testHandComputedPriorityAgingQuantumRenewal();
 
     std::cout << "=== Todos os " << g_testsPassed
               << " testes de test_multicore passaram com sucesso! ===\n";
