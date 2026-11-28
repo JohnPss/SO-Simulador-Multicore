@@ -1,0 +1,678 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage{microtype}
+\fi
+\usepackage[T1]{fontenc}
+
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do-\do_\do.}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+
+% Rótulos em português compatíveis com IEEEtran + babel
+\addto\captionsbrazil{%
+  \renewcommand{\abstractname}{Resumo}%
+  \renewcommand{\IEEEkeywordsname}{Palavras-chave}%
+  \renewcommand{\figurename}{Fig.}%
+  \renewcommand{\tablename}{TABELA}%
+  \renewcommand{\refname}{Refer\^{e}ncias}%
+}
+\floatname{algorithm}{Algoritmo}
+
+% Palavras-chave do algpseudocode em português (sem "fim" redundante)
+\algrenewcommand\algorithmicrequire{\textbf{Entrada:}}
+\algrenewcommand\algorithmicensure{\textbf{Sa\'{i}da:}}
+\algrenewcommand\algorithmicfunction{\textbf{Fun\c{c}\~{a}o}}
+\algrenewcommand\algorithmicprocedure{\textbf{Procedimento}}
+\algrenewcommand\algorithmicif{\textbf{se}}
+\algrenewcommand\algorithmicthen{\textbf{ent\~{a}o}}
+\algrenewcommand\algorithmicelse{\textbf{sen\~{a}o}}
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicforall{\textbf{para cada}}
+\algrenewcommand\algorithmicdo{\textbf{fa\c{c}a}}
+\algrenewcommand\algorithmicwhile{\textbf{enquanto}}
+\algrenewcommand\algorithmicreturn{\textbf{retorna}}
+\algnewcommand\AlgAnd{\textbf{ e }}
+\algnewcommand\AlgOr{\textbf{ ou }}
+\algnewcommand\AlgNot{\textbf{n\~{a}o }}
+
+% Macro para flags CLI com duplo hífen literal (evita ligadura en-dash em T1)
+\newcommand{\opt}[1]{\texttt{-{}-#1}}
+\newcommand{\shr}{\texttt{>{}>}}
+
+% Estilo compacto para bloco de compilação e CLI
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=true,
+  frame=single,
+  rulecolor=\color{black!25},
+  backgroundcolor=\color{black!3},
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  aboveskip=3pt,
+  belowskip=3pt,
+  columns=flexible
+}
+
+% Ajuste compacto de espaçamento de floats e tabelas (padrão IEEE)
+\setlength{\textfloatsep}{5pt plus 1.5pt minus 1.5pt}
+\setlength{\dbltextfloatsep}{4.5pt plus 1.5pt minus 1.5pt}
+\setlength{\floatsep}{4pt plus 1.5pt minus 1.5pt}
+\setlength{\dblfloatsep}{4pt plus 1.5pt minus 1.5pt}
+\setlength{\intextsep}{4.5pt plus 1.5pt minus 1.5pt}
+\setlength{\abovecaptionskip}{2.5pt}
+\setlength{\belowcaptionskip}{1pt}
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dblfloatpagefraction}{0.80}
+
+\begin{document}
+
+\title{Simulador Multicore SMP com Escalonamento Din\^{a}mico e Mem\'{o}ria Virtual Paginada}
+
+\author{%
+\IEEEauthorblockN{Jo\~{a}o Pedro, Integrante 2, Integrante 3 e Integrante 4}
+\IEEEauthorblockA{Departamento de Computa\c{c}\~{a}o (DECOM-DV), CEFET-MG\\
+Divin\'{o}polis, MG, Brasil}
+}
+
+\maketitle
+
+\begin{abstract}
+Este artigo apresenta o projeto, a implementa\c{c}\~{a}o e a avalia\c{c}\~{a}o experimental de um simulador determin\'{i}stico em C++17 de arquitetura multicore sim\'{e}trica (SMP) com mem\'{o}ria virtual paginada no modelo de Tanenbaum, evolu\'{i}do a partir de um \emph{baseline} single-core RISC de 16 bits. O sistema executa um lote fixo admitido em $t=0$ sobre $n$ n\'{u}cleos compartilhando uma \'{u}nica RAM principal de 65.536 palavras, implementando quatro pol\'{i}ticas de escalonamento (FCFS, SJN/SRTN, Round Robin e Prioridade com \emph{aging}) nos modos n\~{a}o preemptivo e preemptivo, troca de contexto expl\'{i}cita, endere\c{c}amento fatiado em $12+4$ bits, prote\c{c}\~{a}o de segmentos e substitui\c{c}\~{a}o FIFO, LRU e Clock com \emph{dirty bit} (\emph{write-back}). A corretude foi validada por calibra\c{c}\~{a}o exata contra o \emph{baseline} (3.708 ciclos de RAM e 2.926 instru\c{c}\~{o}es), verifica\c{c}\~{a}o funcional autom\'{a}tica (\opt{self-check}) e um simulador de refer\^{e}ncia independente em Python (189 cen\'{a}rios com zero diverg\^{e}ncias). Sobre 16 programas heterog\^{e}neos, o simulador atinge acelera\c{c}\~{a}o de at\'{e} 4,86$\times$ frente ao \emph{baseline} em 8 n\'{u}cleos (6,19$\times$ sobre 1 n\'{u}cleo paginado), redu\c{c}\~{a}o de 22,5\% no tempo m\'{e}dio de espera com SJN frente ao FCFS, redu\c{c}\~{a}o de at\'{e} 10,7$\times$ na resposta de processos prioridade 5 via \emph{aging} (Jain de 0,64 para 0,95), redu\c{c}\~{a}o de at\'{e} 40,5\% nas faltas de p\'{a}gina pelo LRU e 44,0\% pelo Clock frente ao FIFO, al\'{e}m da reprodu\c{c}\~{a}o emp\'{i}rica da Anomalia de Belady ($12\to 13$ faltas ao ampliar de 4 para 5 quadros sob FIFO).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Arquitetura multicore, escalonamento de processos, mem\'{o}ria virtual paginada, substitui\c{c}\~{a}o de p\'{a}ginas, anomalia de Belady, simula\c{c}\~{a}o determin\'{i}stica.
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Introdu\c{c}\~{a}o}
+% ============================================================================
+
+O limite t\'{e}rmico e de frequ\^{e}ncia em processadores monon\'{u}cleo consolidou as arquiteturas \emph{multicore} de mem\'{o}ria compartilhada (SMP, \emph{Symmetric Multiprocessing}) como paradigma dominante em sistemas operacionais modernos \cite{tanenbaum2015,stallings2018}. Nesses sistemas, o desempenho efetivo resulta do acoplamento entre a pol\'{i}tica de escalonamento, o custo de troca de contexto e a conten\c{c}\~{a}o de m\'{u}ltiplos conjuntos de trabalho (\emph{working sets}) sobre a RAM principal unificada \cite{denning1968}.
+
+Este trabalho expande diretamente um simulador \emph{baseline} single-core \emph{bare-metal} em C++17 de CPU RISC de 16 bits \cite{repo_baseline}, dotado de registradores (\texttt{R0..R7}, \texttt{PC}, \texttt{IR}), ULA, Unidade de Controle (UC), RAM linear de 65.536 palavras com prote\c{c}\~{a}o da \'{a}rea do SO (\texttt{0x0000--0x01FF}) e carga sequencial via \texttt{BatchManager} (penalidade fixa de 50 ciclos de disco por \emph{job}, sem multiprograma\c{c}\~{a}o, troca de contexto ou pagina\c{c}\~{a}o).
+
+Nosso objetivo \'{e} evoluir essa base para um simulador multicore determin\'{i}stico sobre lote fixo admitido em $t=0$ (sem entrada de novos processos durante a execu\c{c}\~{a}o), trazendo quatro contribui\c{c}\~{o}es: (i)~motor \emph{lockstep} ciclo a ciclo sobre $n$ n\'{u}cleos SMP com fila global \texttt{READY} e modo \opt{legacy} preservado; (ii)~quatro escalonadores (FCFS, SJN/SRTN, RR e Prioridade com \emph{aging}) nos modos n\~{a}o preemptivo e preemptivo com troca de contexto real; (iii)~MMU no modelo de Tanenbaum \cite{tanenbaum2015} com fatiamento $12+4$ bits, prote\c{c}\~{a}o \texttt{.text}/\texttt{.data}/SO e substitui\c{c}\~{a}o FIFO, LRU e Clock com \emph{dirty write-back}; e (iv)~valida\c{c}\~{a}o rigorosa (\opt{self-check}, calibra\c{c}\~{a}o e refer\^{e}ncia independente em Python) acompanhada de avalia\c{c}\~{a}o experimental completa contra o \emph{baseline}.
+
+\subsection*{Reposit\'{o}rio P\'{u}blico, Compila\c{c}\~{a}o e Execu\c{c}\~{a}o}
+
+Todo o c\'{o}digo-fonte, \emph{workloads}, 9 su\'{i}tes de testes e \emph{scripts} reprodut\'{i}veis encontram-se no reposit\'{o}rio p\'{u}blico \cite{repo_multicore}: \url{https://github.com/JohnPss/SO-Simulador-Multicore}.
+
+Os pr\'{e}-requisitos s\~{a}o \texttt{g++} (C++17, GCC 9+), \texttt{make} e \texttt{python3} (\texttt{matplotlib}, \texttt{numpy}) para os gr\'{a}ficos. A compila\c{c}\~{a}o usa \texttt{-std=c++17 -Wall -Wextra -Wpedantic -O2} (0 \emph{warnings}) gerando \texttt{./simulador}. Os comandos exatos de compila\c{c}\~{a}o, execu\c{c}\~{a}o, testes, \emph{benchmarks} e uso da CLI s\~{a}o:
+
+\begin{lstlisting}
+make            # Compila ./simulador (C++17, 0 warnings)
+make run        # Multicore padrao (4 cores, RR Q=15, LRU 64f)
+make run_legacy # Executa o baseline single-core original
+make test       # Executa 9 suites (6 legadas + MMU/Sched/Multi)
+make bench      # Gera todos os CSVs e 6 figuras IEEE em results/
+
+# Exemplo de execucao via CLI com trace Gantt e self-check:
+./simulador --cores 4 --policy rr --mode preemptive --quantum 15 \
+  --mem-policy lru --frames 64 \
+  --batch workloads/lote_principal/batch.list \
+  --out-dir results/last_run --trace --self-check
+\end{lstlisting}
+
+% ============================================================================
+\section{Fundamenta\c{c}\~{a}o Te\'{o}rica}
+% ============================================================================
+
+\textbf{Escalonamento e Troca de Contexto:} o escalonador decide qual processo \texttt{READY} ocupa um n\'{u}cleo livre, conciliando m\'{e}tricas de sistema (\emph{makespan}, \emph{throughput}, utiliza\c{c}\~{a}o) e de usu\'{a}rio (espera, retorno, resposta e justi\c{c}a) \cite{tanenbaum2015,silberschatz2018}. No modo \emph{n\~{a}o preemptivo}, cada tarefa executa at\'{e} encerrar; no \emph{preemptivo}, interrup\c{c}\~{o}es por \emph{quantum} $Q$ ou prioridade exigem \emph{troca de contexto}, salvando o estado da CPU no PCB e restaurando contexto e tabela de p\'{a}ginas do processo entrante \cite{silberschatz2018}. O \textbf{FCFS} \'{e} simples mas sofre do \emph{efeito comboio} quando tarefas longas antecedem curtas. O \textbf{SJN} minimiza o tempo m\'{e}dio de espera em lotes simult\^{a}neos (sua variante preemptiva \'{e} o \textbf{SRTN}), mas em sistemas multiprocessados pode piorar o \emph{makespan} por concentrar tarefas longas na cauda --- o inverso da heur\'{i}stica LPT de \emph{list scheduling} \cite{graham1969}. O \textbf{Round Robin (RR)} rotaciona uma fila FIFO por fatias $Q$, equilibrando resposta e \emph{overhead} de contexto. O escalonamento por \textbf{Prioridade} exp\~{o}e tarefas de baixa prioridade \`{a} inani\c{c}\~{a}o (\emph{starvation}), mitigada por envelhecimento (\emph{aging}) \cite{silberschatz2018}.
+
+\textbf{Mem\'{o}ria Virtual (Modelo Tanenbaum) e Substitui\c{c}\~{a}o:} segundo Tanenbaum e Bos \cite{tanenbaum2015}, o espa\c{c}o l\'{o}gico de cada processo \'{e} dividido em p\'{a}ginas de $2^b$ palavras; a MMU fatia o endere\c{c}o em bloco (bits altos) e deslocamento ($b$ bits baixos), consultando a tabela de p\'{a}ginas do processo (\texttt{present}, \texttt{dirty}, \texttt{referenced}). Em \emph{page fault} com pool cheio, uma pol\'{i}tica elege uma v\'{i}tima (efetuando \emph{write-back} se \texttt{dirty=1}): \textbf{FIFO} descarta a p\'{a}gina mais antiga na RAM, sujeita \`{a} \textbf{Anomalia de Belady} (mais quadros produzindo mais faltas) \cite{belady1966,belady1969}; \textbf{LRU} descarta a menos recentemente usada e, por ser um algoritmo de pilha (\emph{stack algorithm}) que satisfaz a propriedade de inclus\~{a}o, \'{e} imune \`{a} anomalia \cite{mattson1970}; \textbf{Clock} (Segunda Chance) aproxima o LRU em custo $O(1)$ amortizado com 1 bit de refer\^{e}ncia e ponteiro circular \cite{tanenbaum2015}. Quando a soma dos \emph{working sets} excede os quadros f\'{i}sicos, ocorre \emph{thrashing} \cite{denning1968}.
+
+\textbf{Escalabilidade e Justi\c{c}a:} define-se \emph{speedup} por $S(n)=T_{\text{seq}}/T(n)$ em rela\c{c}\~{a}o ao melhor tempo sequencial v\'{a}lido, garantindo $S(n)\le n$ e obedecendo \`{a} Lei de Amdahl ($S(n)\le[(1-p)+p/n]^{-1}$) \cite{amdahl1967}. A equidade entre processos \'{e} medida pelo \'{I}ndice de Justi\c{c}a de Jain $J \in [1/P, 1]$ \cite{jain1984}.
+
+% ============================================================================
+\section{Arquitetura e Implementa\c{c}\~{a}o do Simulador}
+% ============================================================================
+
+\subsection{Evolu\c{c}\~{a}o do Baseline para Multicore e Motor Lockstep}
+
+O simulador reaproveita integralmente \texttt{RegisterBank} (\texttt{CPUContext}), \texttt{ULA} e as 6 su\'{i}tes de regress\~{a}o do \emph{baseline}, desacoplando \texttt{CPU} e \texttt{ControlUnit} da RAM global mediante a interface \texttt{IMemoryBus}. Os m\'{o}dulos legados (\texttt{BatchManager}, \texttt{src/memory.*}, \texttt{src/so.*}) s\~{a}o preservados para \opt{legacy} e \opt{self-check}. A Tabela~\ref{tab:baseline_vs_multi} compara as duas arquiteturas, e a Fig.~\ref{fig:arq_kernel} mostra o fluxo determin\'{i}stico em cinco fases do \texttt{Kernel}.
+
+\begin{table}[!t]
+\centering
+\caption{Comparativo: Baseline Single-Core vs. Simulador Multicore}
+\label{tab:baseline_vs_multi}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\renewcommand{\arraystretch}{0.95}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{2.95cm}>{\raggedright\arraybackslash}p{3.75cm}@{}}
+\toprule
+\textbf{Dimens\~{a}o} & \textbf{Baseline (\opt{legacy})} & \textbf{Simulador Multicore Atual} \\
+\midrule
+Processamento & 1 CPU sequencial (\texttt{BatchManager}) & $n$ n\'{u}cleos SMP ($1\text{--}64$; exp. $1,2,4,8$) \\
+Concorr\^{e}ncia & \emph{Bare-metal}; \texttt{RAM[]} e \texttt{clockGlobal} globais & Motor determin\'{i}stico \emph{lockstep} ciclo a ciclo (\texttt{Kernel}/\texttt{Core}/\texttt{IMemoryBus}) \\
+Escalonamento & Ordem fixa de leitura (FCFS NP) & FCFS, SJN/SRTN, RR e Prioridade (+ \emph{aging}) nos modos NP e P \\
+Troca Contexto & Inexistente (reset entre \emph{jobs}) & Salva/restaura \texttt{R0..R7}, \texttt{PC}, \texttt{IR} + \texttt{PTBR} (4 ciclos; carga fria = 0) \\
+Mem\'{o}ria & RAM linear $65.536\times 16$ b, base \texttt{0x0200} & MMU Tanenbaum: $12+4$ b, \texttt{PageTable} e \texttt{swapImage} por PCB, pool de $M$ quadros \\
+Prote\c{c}\~{a}o & Apenas barreira $< 512$ & Isolamento por PCB, SO \texttt{[0..511]}, \texttt{.text} por palavra e NX em \emph{fetch} \\
+Substitui\c{c}\~{a}o & Inexistente (50 ciclos disco/\emph{job}) & FIFO, LRU e Clock com \emph{dirty bit} e \emph{write-back} ($20+20$ ciclos) \\
+Valida\c{c}\~{a}o & \texttt{output.dat}; 6 su\'{i}tes unit\'{a}rias & 5 m\'{e}tricas + Jain/Gantt (4 CSVs), 9 su\'{i}tes, calibra\c{c}\~{a}o e \opt{self-check} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.90\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=4mm and 4.5mm,
+  box/.style={draw=black!75, rounded corners=2pt, align=center, font=\scriptsize, inner sep=3pt, minimum height=6mm},
+  hdr/.style={box, fill=blue!10, font=\scriptsize\bfseries},
+  phase/.style={box, fill=green!9, text width=2.85cm},
+  hw/.style={box, fill=orange!11},
+  mem/.style={box, fill=purple!9},
+  arr/.style={-{Stealth[length=2mm]}, semithick, draw=black!80}
+]
+  % Fases do Kernel primeiro para ancoragem precisa
+  \node[phase] (fa) {\textbf{Fase A: Preemp\c{c}\~{a}o}\\Fronteira de instru\c{c}\~{a}o;\\preempta ou renova $Q$};
+  \node[phase, right=3.5mm of fa] (fb) {\textbf{Fase B: Despacho}\\N\'{u}cleo \texttt{IDLE} $\leftarrow$ \texttt{Dequeue()}\\(carga fria=0; CS=4c)};
+  \node[phase, right=3.5mm of fb] (fc) {\textbf{Fase C: \texttt{core.tick()}}\\Avan\c{c}a 1 ciclo ($0\dots n-1$);\\grava \texttt{timeline.csv}};
+  \node[phase, right=3.5mm of fc] (fd) {\textbf{Fase D: Espera/Aging}\\Incrementa $W_i$ em \texttt{READY};\\\texttt{onTickWaiting()}};
+  \node[phase, right=3.5mm of fd] (fe) {\textbf{Fase E: Recolha}\\Se \texttt{HALT}/erro: libera\\quadros (\emph{flush} p/ \emph{swap})};
+
+  % Container do Loop (rótulo centralizado ACIMA da borda tracejada, sem colisão)
+  \begin{scope}[on background layer]
+    \node[draw=green!50!black, dashed, rounded corners=3pt, fill=green!3,
+          fit=(fa)(fb)(fc)(fd)(fe), inner sep=4.5pt,
+          label={[font=\scriptsize\bfseries, text=green!45!black, yshift=1.5pt, xshift=1.4cm]above:\texttt{Kernel::run()} --- Loop Determin\'{i}stico Lockstep (\texttt{while !allTerminated \{ globalCycle++ \}})}] (loopbox) {};
+  \end{scope}
+
+  % Linha superior posicionada bem acima do rótulo
+  \node[hdr, text width=2.5cm, above=12.5mm of fa, xshift=-0.1cm] (cli) {CLI / \texttt{SimConfig}\\(\texttt{main.cpp})};
+  \node[box, fill=yellow!14, text width=3.45cm, right=5mm of cli] (load) {\textbf{Carga do Lote ($t=0$)}\\ \texttt{JobParser} $\to$ PCBs, \texttt{swapImage},\\\texttt{PageTable}, trava admiss\~{a}o};
+  \node[hdr, text width=3.1cm, above=12.5mm of fe, xshift=-0.2cm] (out) {\texttt{MetricsCollector}\\ \opt{self-check} (baseline)\\ \texttt{output.dat} + 4 CSVs};
+
+  % Camada de Hardware: Scheduler + Cores
+  \node[hw, below=6.5mm of fa, text width=3.2cm, xshift=0.2cm] (sched) {\textbf{\texttt{IScheduler} (Fila Global SMP)}\\FCFS $\mid$ SJN/SRTN $\mid$ RR $\mid$ Prioridade\\Modos NP e Preemptivo + \emph{Aging}};
+  \node[hw, right=5mm of sched, text width=2.0cm] (c0) {\textbf{Core 0}\\CPU (\texttt{R0..R7},\\ULA, UC)};
+  \node[hw, right=3.5mm of c0, text width=2.0cm] (c1) {\textbf{Core 1}\\CPU (\texttt{R0..R7},\\ULA, UC)};
+  \node[font=\small\bfseries, right=2.5mm of c1] (dots) {$\cdots$};
+  \node[hw, right=2.5mm of dots, text width=2.1cm] (cn) {\textbf{Core $n-1$}\\CPU (\texttt{R0..R7},\\ULA, UC)};
+
+  % Camada de Memória: MMU + RAM + Swap
+  \node[mem, below=5mm of c1, xshift=0.55cm, text width=8.6cm] (mmu) {\textbf{MMU (\texttt{IMemoryBus}) --- Modelo Tanenbaum ($12+4$ bits)}\\Prote\c{c}\~{a}o \texttt{.text}/NX/SO $\bullet$ \texttt{PageTable} por PCB $\bullet$ Substitui\c{c}\~{a}o FIFO / LRU / Clock $\bullet$ \emph{Dirty Write-Back}};
+  \node[mem, below=4mm of mmu, xshift=-2.3cm, text width=4.9cm] (ram) {\textbf{RAM Principal Unificada ($65.536\times 16$ b)}\\\texttt{[0x0000..0x01FF]} SO (512) $\mid$ Pool de $M$ Quadros};
+  \node[mem, right=4mm of ram, text width=3.5cm] (swap) {\textbf{\emph{Backing Store} (Disco)}\\\texttt{swapImage} por PCB (20c/falta)};
+
+  % Setas superiores (entrada à esquerda do rótulo, saída à direita)
+  \draw[arr] (cli) -- (load);
+  \draw[arr] (load.south) -- ++(0,-2.6mm) -| ([xshift=-0.6cm]fa.north |- loopbox.north);
+  \draw[arr] ([xshift=0.4cm]out.south |- loopbox.north) -- ([xshift=0.4cm]out.south) node[midway, right, font=\tiny] {Todos \texttt{TERMINATED}};
+  % Setas entre fases
+  \draw[arr] (fa) -- (fb);
+  \draw[arr] (fb) -- (fc);
+  \draw[arr] (fc) -- (fd);
+  \draw[arr] (fd) -- (fe);
+  % Laço de retorno
+  \draw[arr, dashed, green!45!black] (fe.south) -- ++(0,-2.3mm) -| (fa.south);
+  % Conexões para hardware
+  \draw[arr, <->] (fa.south -| sched.north) -- (sched.north);
+  \draw[arr] (sched.east) -- (c0.west);
+  \draw[arr] (fc.south) -- (fc.south |- c1.north);
+  % Cores -> MMU
+  \draw[arr] (c0.south) |- ([yshift=1.5mm]mmu.north) -- (mmu.north);
+  \draw[arr] (c1.south) -- (mmu.north -| c1.south);
+  \draw[arr] (cn.south) |- ([yshift=1.5mm]mmu.north);
+  % MMU -> RAM / Swap
+  \draw[arr, <->] (mmu.south -| ram.north) -- (ram.north);
+  \draw[arr, <->] (mmu.south -| swap.north) -- (swap.north);
+\end{tikzpicture}%
+}
+\caption{Arquitetura multicore SMP e ciclo determin\'{i}stico em cinco fases do \texttt{Kernel}, integrando o escalonador global, os $n$ n\'{u}cleos, a MMU e a RAM unificada.}
+\label{fig:arq_kernel}
+\end{figure*}
+
+Adotou-se simula\c{c}\~{a}o determin\'{i}stica \emph{lockstep} ciclo a ciclo (varrendo n\'{u}cleos $0\dots n-1$ em ordem fixa, sem \emph{threads}, seguindo simuladores como o gem5 \cite{binkert2011}), garantindo reprodutibilidade bit a bit e proibindo qualquer admiss\~{a}o ap\'{o}s \texttt{loadBatch()}. Quatro decis\~{o}es de modelagem regem a contabilidade temporal (Fig.~\ref{fig:core_fsm}):
+\begin{enumerate}
+  \item \textbf{Execu\c{c}\~{a}o at\^{o}mica com lat\^{e}ncia posterior:} na fronteira de instru\c{c}\~{a}o, \texttt{CPU::step()} executa \emph{fetch} e eventual \texttt{LOAD}/\texttt{STORE} (incluindo o tratamento da falta na MMU) atomicamente; depois, o n\'{u}cleo permanece \texttt{stall} ciclos em \texttt{MEM\_STALL} e \texttt{busy} ciclos em \texttt{RUNNING} (1 ciclo ALU/desvio/\texttt{HALT}; 2 ciclos \texttt{LOAD}/\texttt{STORE}). N\~{a}o h\'{a} falta ``no meio'' de instru\c{c}\~{a}o nem corrida entre n\'{u}cleos.
+  \item \textbf{\emph{Stall} no n\'{u}cleo (sem \texttt{BLOCKED}):} durante o \emph{page fault} (20c \emph{swap-in}, +20c se \emph{dirty}), o processo permanece no n\'{u}cleo em \texttt{MEM\_STALL}, garantindo compara\c{c}\~{a}o estrita 1:1 entre modos NP e P e expondo o peso da mem\'{o}ria na efici\^{e}ncia \'{u}til.
+  \item \textbf{\emph{Quantum} em ciclos \texttt{RUNNING}:} \texttt{quantumRemaining} decrementa s\'{o} em ciclos \'{u}teis; a preemp\c{c}\~{a}o ocorre apenas em fronteira de instru\c{c}\~{a}o e, se zerar sem concorrente apto, o processo recebe nova fatia completa $Q$.
+  \item \textbf{Troca de contexto e carga fria:} a primeira carga de cada n\'{u}cleo custa 0 ciclos; todo despacho posterior --- inclusive ap\'{o}s t\'{e}rmino em modo NP --- custa \texttt{cs\_cost}=4 ciclos (creditados ao processo entrante), salvando/restaurando \texttt{R0..R7}, \texttt{PC}, \texttt{IR} e alternando \texttt{activePid}/\texttt{PTBR}. Assim, o modo NP contabiliza $P-n$ trocas (ex.: 12 em 4 n\'{u}cleos).
+\end{enumerate}
+
+\begin{figure}[!t]
+\centering
+\resizebox{0.93\columnwidth}{!}{%
+\begin{tikzpicture}[
+  st/.style={draw=black!80, rounded corners=3pt, align=center, font=\scriptsize, inner sep=3.5pt, minimum width=2.65cm, minimum height=9mm},
+  dec/.style={draw=black!80, diamond, aspect=2.1, align=center, font=\tiny, inner sep=1.2pt, fill=yellow!14},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!80},
+  lbl/.style={font=\tiny, align=center, inner sep=1pt}
+]
+  \node[st, fill=gray!15] (idle) at (0, 0) {\textbf{\texttt{IDLE}}\\Sem PCB ativo\\\texttt{idleCycles++}};
+  \node[dec] (cold) at (4.5, 0) {1\textsuperscript{a} carga\\fria?};
+  \node[st, fill=green!16] (run) at (0, -2.1) {\textbf{\texttt{RUNNING}}\\Executa \texttt{CPU::step()}\\Decrementa $Q$ (\texttt{busy++})};
+  \node[st, fill=orange!18] (cs) at (4.5, -2.1) {\textbf{\texttt{CONTEXT\_SWITCH}}\\Salva/restaura \texttt{CPUContext}\\+ \texttt{PTBR} (4 ciclos)};
+  \node[st, fill=red!14] (stall) at (0, -4.15) {\textbf{\texttt{MEM\_STALL}}\\Swap-in (20c) / WB (+20c)\\($Q$ congelado; \texttt{stall++})};
+  \node[st, fill=blue!12] (ready) at (4.5, -4.15) {\textbf{Fila \texttt{READY}}\\(\texttt{IScheduler})\\Espera $W_i$ + \emph{Aging}};
+
+  \draw[arr] (idle.east) -- node[lbl, above] {\texttt{Dequeue()}} (cold.west);
+  \draw[arr] (cold.south) -- node[lbl, right] {N\~{a}o} (cs.north);
+  \draw[arr] (cold.south west) -- node[lbl, above, sloped] {Sim (0c)} (run.north east);
+  \draw[arr] (cs.west) -- node[lbl, above] {\texttt{cs==0}} (run.east);
+  \draw[arr] ([xshift=-4.5mm]run.south) -- node[lbl, left] {Page Fault\\(\texttt{stall>0})} ([xshift=-4.5mm]stall.north);
+  \draw[arr] ([xshift=4.5mm]stall.north) -- node[lbl, right] {\texttt{stall==0}} ([xshift=4.5mm]run.south);
+  \draw[arr] ([yshift=-2.5mm]run.east) -- ++(0.65cm,0) |- node[lbl, pos=0.28, right] {Preemp\c{c}\~{a}o\\(fronteira)} (ready.west);
+  \draw[arr] (ready.east) -- ++(0.65cm,0) |- node[lbl, pos=0.25, right] {Re-\\despacho} (cold.east);
+  \draw[arr] (run.west) -- ++(-0.75cm,0) |- node[lbl, pos=0.25, left] {\texttt{HALT}/\\erro} (idle.west);
+\end{tikzpicture}%
+}
+\caption{M\'{a}quina de estados do n\'{u}cleo (\texttt{Core}) com troca de contexto, \emph{stall} de mem\'{o}ria e retorno \`{a} fila global \texttt{READY} na preemp\c{c}\~{a}o.}
+\label{fig:core_fsm}
+\end{figure}
+
+\subsection{Pol\'{i}ticas de Escalonamento}
+
+Os quatro escalonadores derivam de \texttt{IScheduler} (\texttt{src/scheduler/scheduler.cpp}), detalhados nos Algoritmos~\ref{alg:fcfs_rr}--\ref{alg:prio}. Sob lote est\'{a}tico em $t=0$, decorrem duas equival\^{e}ncias te\'{o}ricas fundamentais: (i)~\textbf{FCFS Preemptivo $\equiv$ Round Robin Preemptivo} (quantum sobre fila FIFO converge para RR; analogamente RR NP $\equiv$ FCFS NP); e (ii)~\textbf{SRTN (SJN-P) $\equiv$ SJN-NP}, pois todos chegam em $t=0$ e \texttt{remainingBurst} $=\max(1,\text{estBurst}-\text{busy})$ decresce monotonicamente, permanecendo sempre $\le$ ao de qualquer processo em \texttt{READY} (mesmo com o erro de estimativa de \texttt{job06}, que satura em 1; a preemp\c{c}\~{a}o SRTN \'{e} validada unitariamente em \texttt{test\_scheduler.cpp}). Na Prioridade preemptiva, o \emph{aging} ($K=30$) promove \texttt{effPrio} at\'{e} 1 (mantendo a promo\c{c}\~{a}o durante o \emph{quantum} para evitar \emph{livelock}), gerando preemp\c{c}\~{o}es reais mesmo em $t=0$.
+
+\begin{algorithm}[!t]
+\caption{FCFS, Round Robin e Fase de Preemp\c{c}\~{a}o/Despacho do Kernel}
+\label{alg:fcfs_rr}
+\scriptsize
+\begin{algorithmic}[1]
+\Statex \textbf{Estrutura:} fila FIFO $R$; \textbf{Par\^{a}m.:} $mode \in \{\text{NP}, \text{P}\}$, quantum $Q$, custo $cs$
+\Procedure{Enqueue}{$p$}: $R.\text{push\_back}(p)$ \EndProcedure
+\Function{Dequeue}{}: \Return \textbf{se} $R=\emptyset$ \textbf{ent\~{a}o} $\varnothing$ \textbf{sen\~{a}o} $R.\text{pop\_front}()$ \EndFunction
+\Function{ShouldPreempt\_FCFS\_RR}{$p$}
+  \If{$mode = \text{NP} \AlgOr p = \varnothing \AlgOr R = \emptyset$} \Return \textsc{Falso} \EndIf
+  \State \Return $(p.\text{quantumRemaining} = 0)$ \Comment{FCFS-P $\equiv$ RR-P}
+\EndFunction
+\Statex \textbf{Fase A--B do Kernel (comum \`{a}s 4 pol\'{i}ticas, ordem fixa $c=0\dots n-1$):}
+\ForAll{n\'{u}cleo $c \in \{0,\dots,n-1\}$ em fronteira de instru\c{c}\~{a}o com $p$ vivo}
+  \If{\Call{ShouldPreempt}{$p$}}
+    \State Salva \texttt{CPUContext} em $p$; $p.\text{effPrio} \gets p.\text{prio}$; $p.\text{state} \gets \text{READY}$
+    \State \Call{Enqueue}{$p$}; $c \gets \text{IDLE}$
+  \ElsIf{$mode = \text{P} \AlgAnd p.\text{quantumRemaining} = 0$}
+    \State $p.\text{quantumRemaining} \gets Q$ \Comment{Renova fatia sem concorrente apto}
+  \EndIf
+\EndFor
+\ForAll{n\'{u}cleo $c \in \{0,\dots,n-1\}$ ocioso com $R \neq \emptyset$}
+  \State $p \gets \Call{Dequeue}{}$; $p.\text{quantumRemaining} \gets Q$
+  \State \textbf{se} $c$ j\'{a} executou \AlgAnd $cs > 0$ \textbf{ent\~{a}o} $c \gets \text{CS}(cs)$ \textbf{sen\~{a}o} restaura $p$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[!t]
+\caption{Escalonador SJN (N\~{a}o Preemptivo) e SRTN (Preemptivo)}
+\label{alg:sjn}
+\scriptsize
+\begin{algorithmic}[1]
+\Statex \textbf{Lista} $L$; \textbf{M\'{e}trica:} $M(p) = p.\text{remBurst}$ se $mode=\text{P}$, sen\~{a}o $p.\text{estBurst}$
+\Procedure{Enqueue}{$p$}: $L.\text{push\_back}(p)$ \EndProcedure
+\Function{Dequeue}{}
+  \If{$L = \emptyset$} \Return $\varnothing$ \EndIf
+  \State $best \gets \arg\min_{p \in L} (M(p),\; p.\text{pid})$; remove $best$ de $L$; \Return $best$
+\EndFunction
+\Function{ShouldPreempt\_SJN}{$p$}
+  \If{$mode = \text{NP} \AlgOr p = \varnothing \AlgOr L = \emptyset$} \Return \textsc{Falso} \EndIf
+  \State $b \gets \arg\min_{q \in L} (q.\text{remBurst},\; q.\text{pid})$
+  \If{$b.\text{remBurst} < p.\text{remBurst}$} \Return \textsc{Verdadeiro} \Comment{SRTN} \EndIf
+  \If{$p.\text{quantumRemaining}=0 \AlgAnd b.\text{remBurst}=p.\text{remBurst} \AlgAnd b.\text{pid}<p.\text{pid}$}
+    \State \Return \textsc{Verdadeiro} \Comment{Desempate ao fim do quantum}
+  \EndIf
+  \State \Return \textsc{Falso}
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[!t]
+\caption{Prioridade (NP/P) com \emph{Aging} e Rod\'{i}zio por Quantum}
+\label{alg:prio}
+\scriptsize
+\begin{algorithmic}[1]
+\Statex \textbf{Lista} $L$ (desempate FIFO); \textbf{Par\^{a}m.:} $mode$, $Q$, $aging$, intervalo $K$
+\Procedure{Enqueue}{$p$}: $L.\text{push\_back}(p)$ \EndProcedure
+\Function{Dequeue}{}
+  \If{$L = \emptyset$} \Return $\varnothing$ \EndIf
+  \State Remove e retorna primeiro $best \in L$ com menor $best.\text{effPrio}$ (1 = alta)
+\EndFunction
+\Function{ShouldPreempt\_Priority}{$p$}
+  \If{$mode = \text{NP} \AlgOr p = \varnothing \AlgOr L = \emptyset$} \Return \textsc{Falso} \EndIf
+  \State $bestP \gets \min_{q \in L} q.\text{effPrio}$
+  \If{$bestP < p.\text{effPrio}$} \Return \textsc{Verdadeiro} \Comment{Maior prio. / \emph{aging}} \EndIf
+  \If{$p.\text{quantumRemaining}=0 \AlgAnd bestP \le p.\text{effPrio}$} \Return \textsc{Verdadeiro} \EndIf
+  \State \Return \textsc{Falso}
+\EndFunction
+\Procedure{OnTickWaiting}{}
+  \If{$mode \neq \text{P} \AlgOr \AlgNot aging \AlgOr K = 0$} \Return \EndIf
+  \ForAll{$p \in L$}
+    \State $p.\text{waitAging} \gets p.\text{waitAging} + 1$
+    \If{$p.\text{waitAging} \ge K$}
+      \State $p.\text{waitAging} \gets 0$; $p.\text{effPrio} \gets \max(1,\; p.\text{effPrio} - 1)$
+    \EndIf
+  \EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Gerenciamento de Mem\'{o}ria Virtual (Modelo Tanenbaum)}
+
+A arquitetura emprega palavras de 16 bits (\texttt{uint16\_t}), fatiando o endere\c{c}o l\'{o}gico em \textbf{12 bits de bloco} (\texttt{block = addr} \shr{} \texttt{4}) e \textbf{4 bits de deslocamento} (\texttt{offset = addr \& 0x000F}), formando blocos de 16 palavras (configur\'{a}vel via \opt{offset-bits}). Como \texttt{LOAD}/\texttt{STORE} na ISA do \emph{baseline} possuem campo de endere\c{c}o de 8 bits (\texttt{0x00..0xFF}), o fatiamento $12+4$ possibilita at\'{e} \textbf{16 blocos l\'{o}gicos distintos} (\texttt{0..15}) por processo --- viabilizando localidade e substitui\c{c}\~{a}o reais, ao contr\'{a}rio de $8+8$ (que colapsaria todos os dados na p\'{a}gina 0). A tradu\c{c}\~{a}o para a RAM unificada (65.536 palavras, \texttt{0..511} reservadas ao SO, at\'{e} $M\le 4.064$ quadros) segue:
+\begin{equation}
+  \text{addr}_{\text{f\'{i}sico}} = 512 + \text{frameId} \times 16 + \text{offset}.
+\end{equation}
+Cada PCB mant\'{e}m \texttt{PageTable} e \texttt{swapImage} pr\'{o}prios. Como os \emph{jobs} legados acomodam \texttt{.text} e \texttt{.data} juntos no bloco 0, a prote\c{c}\~{a}o contra escrita em c\'{o}digo (\texttt{vaddr < codeSize}) e contra \emph{fetch} em dados (NX: \texttt{vaddr >= codeSize}) atua no n\'{i}vel de palavra. A Fig.~\ref{fig:mmu_flow} e o Algoritmo~\ref{alg:mem_replace} descrevem a tradu\c{c}\~{a}o na MMU e as pol\'{i}ticas FIFO, LRU e Clock. No encerramento do processo, \texttt{releaseProcessFrames()} grava p\'{a}ginas sujas no \texttt{swapImage} sem incrementar \texttt{swapOuts}/\texttt{dirtyWriteBacks}.
+
+\begin{figure}[!t]
+\centering
+\resizebox{0.93\columnwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=3.8mm and 4.5mm,
+  box/.style={draw=black!80, rounded corners=2pt, align=center, font=\scriptsize, inner sep=3pt},
+  dec/.style={draw=black!80, diamond, aspect=2.2, align=center, font=\tiny, inner sep=1pt, fill=yellow!14},
+  arr/.style={-{Stealth[length=1.8mm]}, semithick, draw=black!80},
+  lbl/.style={font=\tiny, inner sep=1pt}
+]
+  \node[box, fill=blue!10, text width=6.7cm] (in) {\textbf{Acesso (\texttt{pid}, \texttt{vaddr}, \texttt{op} $\in \{\text{FETCH,LOAD,STORE}\}$)}: verifica limites, escrita em \texttt{.text} e NX (\emph{fetch})};
+  \node[box, fill=purple!10, below=of in, text width=6.7cm] (slice) {\textbf{Fatiamento $12+4$ bits:} $\text{block}=\text{vaddr}\gg 4$, $\text{off}=\text{vaddr}\mathbin{\&}\texttt{0xF}$ $\to$ consulta \texttt{PCB.PageTable[block]}};
+  \node[dec, below=of slice] (hit) {\texttt{present}?};
+
+  \node[box, fill=green!14, below left=6mm and 7mm of hit, text width=2.9cm] (hitb) {\textbf{Page Hit (1c, stall=0)}\\$\text{paddr}=512+f\cdot 16+\text{off}$\\L\^{e}/grava RAM (\texttt{dirty=1});\\\texttt{ref=1}; \texttt{onPageAccess()}};
+
+  \node[dec, below right=4mm and 8mm of hit] (free) {Quadro\\livre?};
+  \node[box, fill=red!12, below=4.5mm of free, text width=3.1cm] (evict) {\textbf{Substitui\c{c}\~{a}o (Alg.~\ref{alg:mem_replace})}\\V\'{i}tima (FIFO/LRU/Clock);\\se \texttt{dirty}: \emph{write-back} (+20c);\\invalida PTE do dono};
+  \node[box, fill=orange!14, below=4.2mm of evict, text width=3.1cm] (load) {\textbf{Carga do Swap (+20c)}\\Copia 16 pal. de \texttt{swapImage};\\atualiza PTE (\texttt{present=1, ref=1});\\executa acesso (1c)};
+
+  \draw[arr] (in) -- (slice);
+  \draw[arr] (slice) -- (hit);
+  \draw[arr] (hit.west) -| node[lbl, pos=0.25, above] {Sim} (hitb.north);
+  \draw[arr] (hit.east) -| node[lbl, pos=0.25, above] {N\~{a}o (Fault)} (free.north);
+  \draw[arr] (free.south) -- node[lbl, right] {N\~{a}o} (evict.north);
+  \draw[arr] (free.east) -- ++(1.25cm,0) |- node[lbl, pos=0.22, right] {Sim} (load.east);
+  \draw[arr] (evict) -- (load);
+\end{tikzpicture}%
+}
+\caption{Fluxo de tradu\c{c}\~{a}o, prote\c{c}\~{a}o, falta de p\'{a}gina e \emph{write-back} na MMU.}
+\label{fig:mmu_flow}
+\end{figure}
+
+\begin{algorithm}[!t]
+\caption{Substitui\c{c}\~{a}o de P\'{a}ginas: FIFO, LRU e Clock (Segunda Chance)}
+\label{alg:mem_replace}
+\scriptsize
+\begin{algorithmic}[1]
+\Statex \textbf{Entrada:} vetor global de quadros $F[0..M-1]$
+\Function{SelectVictim\_FIFO}{$F$}
+  \While{$loadQueue \neq \emptyset$}
+    \State $f \gets loadQueue.\text{front}()$; \textbf{se} $F[f].\text{occupied}$ \textbf{ent\~{a}o} \Return $f$
+    \State $loadQueue.\text{pop\_front}()$
+  \EndWhile
+\EndFunction
+\Function{SelectVictim\_LRU}{$F$} \Comment{\texttt{onAccess/onLoad}: $ord[f] \gets \text{++}seq$}
+  \State \Return $\arg\min_{f:\, F[f].\text{occupied}} (ord[f],\; F[f].\text{lastAccessCycle})$
+\EndFunction
+\Function{SelectVictim\_Clock}{$F$} \Comment{Ponteiro circular $hand \in [0, M-1]$}
+  \For{$step \gets 1$ \textbf{at\'{e}} $2M$}
+    \State $f \gets hand$; $hand \gets (hand + 1) \bmod M$
+    \If{\AlgNot $F[f].\text{occupied}$} \textbf{continue} \EndIf
+    \If{$F[f].\text{referenced}$} $F[f].\text{referenced} \gets \textsc{Falso}$ \Comment{2\textsuperscript{a} chance}
+    \Else\ \Return $f$ \EndIf
+  \EndFor
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================================
+\section{Metodologia Experimental}
+% ============================================================================
+
+\subsection{Carga de Trabalho e Matriz Experimental}
+
+Gerou-se um lote principal determin\'{i}stico de 16 programas (\texttt{workloads/lote\_principal/batch.list}, Tabela~\ref{tab:workloads}) em quatro perfis: 4 \emph{jobs} longos CPU-bound no in\'{i}cio (efeito comboio), 4 curtos CPU-bound (32--47 ciclos), 4 \emph{memory-bound} com localidade temporal (8 p\'{a}ginas) e 4 de varredura de alta press\~{a}o (11--14 p\'{a}ginas com \texttt{STORE}, gerando p\'{a}ginas sujas), totalizando 2.926 instru\c{c}\~{o}es, 3.708 acessos \`{a} RAM e 99 p\'{a}ginas l\'{o}gicas. O \emph{job} \texttt{P3} (\texttt{job06}) declara intencionalmente \texttt{@burst 180} ante 353 reais. O programa \texttt{belady\_job.txt} executa a sequ\^{e}ncia $1,2,3,4,1,2,5,1,2,3,4,5$ via \texttt{LOAD}/\texttt{STORE} reais sobre 6 p\'{a}ginas (bloco 0 de c\'{o}digo + blocos 1--5, 15 instru\c{c}\~{o}es, 28 acessos).
+
+\begin{table*}[!t]
+\centering
+\caption{Lote Experimental Principal (16 Processos em Ordem de Admiss\~{a}o em $t=0$; Total: 3.708 Busy, 2.926 Inst., 99 P\'{a}g., 4.508 Baseline)}
+\label{tab:workloads}
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{@{}rllrrrrrr@{\hspace{10pt}}|@{\hspace{10pt}}rllrrrrrr@{}}
+\toprule
+\textbf{PID} & \textbf{Job} & \textbf{Perfil} & \textbf{Pri.} & \textbf{Decl.} & \textbf{Busy} & \textbf{Inst.} & \textbf{P\'{a}g.} & \textbf{Base.} &
+\textbf{PID} & \textbf{Job} & \textbf{Perfil} & \textbf{Pri.} & \textbf{Decl.} & \textbf{Busy} & \textbf{Inst.} & \textbf{P\'{a}g.} & \textbf{Base.} \\
+\midrule
+1 & \texttt{job08} & Longo CPU   & 4 & 423  & 423 & 416 & 2  & 473 & 9  & \texttt{job03} & Curto CPU   & 3 & 47  & 47  & 40  & 2  & 97  \\
+2 & \texttt{job05} & Longo CPU   & 5 & 402  & 402 & 395 & 2  & 452 & 10 & \texttt{job04} & Curto CPU   & 4 & 47  & 47  & 40  & 2  & 97  \\
+3 & \texttt{job06} & Longo CPU*  & 2 & 180* & 353 & 346 & 2  & 403 & 11 & \texttt{job09} & Mem. Local. & 1 & 253 & 253 & 158 & 8  & 303 \\
+4 & \texttt{job07} & Longo CPU   & 3 & 283  & 283 & 276 & 2  & 333 & 12 & \texttt{job10} & Mem. Local. & 2 & 293 & 293 & 183 & 8  & 343 \\
+5 & \texttt{job16} & Mem. Varred.& 5 & 328  & 328 & 223 & 14 & 378 & 13 & \texttt{job11} & Mem. Local. & 3 & 213 & 213 & 133 & 8  & 263 \\
+6 & \texttt{job13} & Mem. Varred.& 1 & 217  & 217 & 148 & 11 & 267 & 14 & \texttt{job12} & Mem. Local. & 5 & 333 & 333 & 208 & 8  & 383 \\
+7 & \texttt{job01} & Curto CPU   & 1 & 32   & 32  & 25  & 2  & 82  & 15 & \texttt{job14} & Mem. Varred.& 2 & 241 & 241 & 164 & 12 & 291 \\
+8 & \texttt{job02} & Curto CPU   & 2 & 41   & 41  & 34  & 2  & 91  & 16 & \texttt{job15} & Mem. Varred.& 4 & 202 & 202 & 137 & 14 & 252 \\
+\bottomrule
+\multicolumn{18}{@{}l}{\tiny * \texttt{job06} declara \texttt{@burst 180} frente ao \emph{burst} real de 353 ciclos. Soma dos \emph{bursts} declarados: 3.535; \emph{busy} real: 3.708; \emph{baseline} \opt{legacy}: $3.708 + 16\times 50 = 4.508$ ciclos.}
+\end{tabular}
+\end{table*}
+
+Com par\^{a}metros padr\~{a}o \texttt{offsetBits=4}, \texttt{cs\_cost=4}, \texttt{pf\_cost=20}, \texttt{wb\_cost=20}, $Q=15$, $K=30$ e \texttt{LRU}, a matriz automatizada por \texttt{make bench} executa: \textbf{Exp.~0 (Calibra\c{c}\~{a}o)}, 1 n\'{u}cleo FCFS NP, 4.064 quadros e \texttt{pf=cs=wb=0}; \textbf{Exp.~1A/1B (Escalabilidade)}, $n\in\{1,2,4,8\}\times 4$ pol\'{i}ticas $\times 2$ modos em $M=64$ e $M=4.064$ quadros (64 cen\'{a}rios) + \emph{baseline} \opt{legacy}; \textbf{Exp.~Aging}, Prioridade preemptiva ON vs. \opt{no-aging} em $n\in\{1,2,4\}$; \textbf{Exp.~2 (Quantum)}, RR e Prioridade em $n=4, M=64$ com $Q\in\{5,10,15,25,50,100\}$; e \textbf{Exp.~3 (Mem\'{o}ria e Belady)}, FIFO/LRU/Clock em $n=4$ (RR $Q=15$ e FCFS NP) para $M\in\{8,12,16,24,32,48,64\}$, al\'{e}m de \texttt{belady\_job.txt} ($n=1, M=2\dots 7$).
+
+\subsection{M\'{e}tricas Formais, Invariantes e Valida\c{c}\~{a}o}
+
+Para $P=16$ processos ($t_{\text{chegada},i}=0$), $n$ n\'{u}cleos e $T_{\text{makespan}}=\max_i t_{\text{fim},i}$, vigoram os invariantes exatos:
+\begin{align}
+  t_{\text{fim},i} &= W_i + T_{\text{busy},i} + T_{\text{stall},i} + T_{\text{cs},i}, \label{eq:inv_proc}\\
+  T_{\text{makespan}} &= C_{\text{busy},k} + C_{\text{idle},k} + C_{\text{cs},k} + C_{\text{stall},k}. \label{eq:inv_core}
+\end{align}
+As cinco m\'{e}tricas obrigat\'{o}rias e o \'{i}ndice de Jain ($x_i=T_{\text{busy},i}/t_{\text{fim},i}$) s\~{a}o:
+\begin{align}
+  \overline{W} &= \frac{1}{P}\sum_{i=1}^{P} W_i, \quad \overline{T} = \frac{1}{P}\sum_{i=1}^{P} t_{\text{fim},i}, \quad \text{Th} = \frac{1000\,P}{T_{\text{makespan}}}, \label{eq:m1}\\
+  \overline{U} &= \frac{100}{n}\sum_{k=0}^{n-1}\frac{C_{\text{busy},k}+C_{\text{stall},k}+C_{\text{cs},k}}{T_{\text{makespan}}}, \quad E_k = \frac{100\,C_{\text{busy},k}}{T_{\text{makespan}}}, \label{eq:m2}\\
+  J &= \frac{\left(\sum_{i=1}^{P} x_i\right)^2}{P\sum_{i=1}^{P} x_i^2}. \label{eq:jain}
+\end{align}
+Aqui, $W_i$ conta exclusivamente ciclos em \texttt{READY} (sem \texttt{CONTEXT\_SWITCH}), $\overline{U}$ mede ocupa\c{c}\~{a}o aparente e $E_k$ isola a efici\^{e}ncia \'{u}til.
+
+A valida\c{c}\~{a}o cobre quatro camadas: (i)~Exp.~0 prova que o caminho de dados reduz exatamente ao \emph{baseline} (\textbf{3.708} ciclos de RAM e \textbf{2.926} instru\c{c}\~{o}es; \texttt{make bench} aborta se divergir); (ii)~\opt{self-check} reexecuta cada \emph{job} no caminho legado (\texttt{CPU::step()} + RAM linear base 512) e exige igualdade exata de \texttt{R0..R7}, \texttt{PC} ($+512$), toda a mem\'{o}ria l\'{o}gica e contagem de instru\c{c}\~{o}es (testado por muta\c{c}\~{a}o em contexto e \emph{write-back}); (iii)~9 su\'{i}tes automatizadas (\texttt{make test}), com cen\'{a}rios conferidos \`{a} m\~{a}o e Belady puro ($9\to 10$ em $3\to 4$ quadros); e (iv)~um simulador de refer\^{e}ncia independente em Python confrontado ciclo a ciclo em \textbf{189 cen\'{a}rios com zero diverg\^{e}ncias}, al\'{e}m de reprodutibilidade byte a byte de \texttt{results/}.
+
+% ============================================================================
+\section{Resultados e Discuss\~{a}o}
+% ============================================================================
+
+\subsection{Escalabilidade Multicore vs. Baseline Single-Core}
+
+A Fig.~\ref{fig:exp1} e a Tabela~\ref{tab:escalabilidade} confrontam o simulador multicore ($n=1,2,4,8$) com o \emph{baseline} \opt{legacy} (4.508 ciclos = 3.708 RAM + 800 disco; AWT = 2.309,13; ATT = 2.590,88; \emph{throughput} = 3,55 proc./1.000 ciclos).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.80\textwidth]{figuras/fig1_multicore_vs_baseline.pdf}
+\caption{Desempenho multicore ($n=1,2,4,8$, $M=64$, LRU) vs. \emph{baseline} single-core: (a)~\emph{makespan}; (b)~\emph{speedup} $S(n)=T_{\text{seq}}/T(n)$ ($T_{\text{seq}}=5.748$) e curva do FCFS contra o \emph{baseline} (4.508); (c)~\emph{throughput} global.}
+\label{fig:exp1}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Escalabilidade Multicore vs. Baseline Single-Core (LRU, $Q=15$, $cs=4$, $pf=wb=20$)}
+\label{tab:escalabilidade}
+\scriptsize
+\setlength{\tabcolsep}{3.8pt}
+\renewcommand{\arraystretch}{0.90}
+\begin{tabular}{@{}rllrrrrrrrrrr@{}}
+\toprule
+\textbf{$n$} & \textbf{Pol\'{i}tica} & \textbf{Modo} & \textbf{Mksp. (64f)} & \textbf{$S(n)$} & \textbf{$S(n)/n$} & \textbf{vs. Base.} & \textbf{AWT (64f)} & \textbf{ATT (64f)} & \textbf{Th (64f)} & \textbf{PF (64f)} & \textbf{Mksp. (4064f)} & \textbf{AWT (4064f)} \\
+\midrule
+1 & Baseline & Legado & 4.508 & --- & --- & 1,00$\times$ & 2.309,13 & 2.590,88 & 3,55 & --- & 3.708* & 1.934,13* \\
+\midrule
+1 & FCFS / RR & NP & 5.748 & 1,00$\times$ & 100,0\% & 0,78$\times$ & 2.655,38 & 3.014,62 & 2,78 & 99 & 5.748 & 2.655,38 \\
+1 & SJN & NP/P & 5.748 & 1,00$\times$ & 100,0\% & 0,78$\times$ & 2.083,06 & 2.442,31 & 2,78 & 99 & 5.748 & 2.083,06 \\
+1 & RR / FCFS & P & 12.780 & 0,45$\times$ & 45,0\% & 0,35$\times$ & 8.886,00 & 9.684,75 & 1,25 & 297 & 6.700 & 4.769,75 \\
+1 & Prioridade & P & 12.780 & 0,45$\times$ & 45,0\% & 0,35$\times$ & 8.869,06 & 9.667,81 & 1,25 & 297 & 6.712 & 4.760,12 \\
+\midrule
+2 & FCFS / RR & NP & 2.972 & 1,93$\times$ & 96,7\% & 1,52$\times$ & 1.231,88 & 1.590,88 & 5,38 & 99 & 2.972 & 1.231,88 \\
+2 & SJN & NP/P & 2.937 & 1,96$\times$ & 97,9\% & 1,53$\times$ & 952,06 & 1.311,06 & 5,45 & 99 & 2.937 & 952,06 \\
+2 & RR / FCFS & P & 6.232 & 0,92$\times$ & 46,1\% & 0,72$\times$ & 3.959,81 & 4.737,56 & 2,57 & 282 & 3.344 & 2.175,12 \\
+2 & Prioridade & P & 6.305 & 0,91$\times$ & 45,6\% & 0,71$\times$ & 3.953,00 & 4.738,00 & 2,54 & 285 & 3.331 & 2.090,12 \\
+\midrule
+4 & FCFS / RR & NP & 1.582 & 3,63$\times$ & 90,8\% & 2,85$\times$ & 489,12 & 847,62 & 10,11 & 99 & 1.582 & 489,12 \\
+4 & SJN & NP/P & 1.491 & 3,86$\times$ & 96,4\% & 3,02$\times$ & 379,31 & 737,81 & 10,73 & 99 & 1.491 & 379,31 \\
+4 & RR / FCFS & P & 2.841 & 2,02$\times$ & 50,6\% & 1,59$\times$ & 1.432,38 & 2.129,88 & 5,63 & 241 & 1.704 & 880,25 \\
+4 & Prioridade & P & 2.379 & 2,42$\times$ & 60,4\% & 1,89$\times$ & 1.122,88 & 1.708,62 & 6,73 & 189 & 1.647 & 733,38 \\
+\midrule
+8 & FCFS / RR & NP & \textbf{928} & \textbf{6,19$\times$} & 77,4\% & \textbf{4,86$\times$} & 130,19 & 487,69 & \textbf{17,24} & 99 & 928 & 130,19 \\
+8 & SJN & NP/P & 985 & 5,84$\times$ & 72,9\% & 4,58$\times$ & \textbf{122,75} & \textbf{481,50} & 16,24 & 100 & 985 & 121,50 \\
+8 & RR / FCFS & P & 1.143 & 5,03$\times$ & 62,9\% & 3,94$\times$ & 266,31 & 770,81 & 14,00 & 146 & \textbf{881} & 240,75 \\
+8 & Prioridade & P & 1.005 & 5,72$\times$ & 71,5\% & 4,49$\times$ & 168,81 & 560,06 & 15,92 & 109 & 946 & 169,19 \\
+\bottomrule
+\multicolumn{13}{@{}l}{\tiny * Colunas 4064f na linha Baseline exibem a calibra\c{c}\~{a}o sem disco/custos (Exp.~0: 3.708 ciclos = acessos RAM do baseline). $S(n) = 5.748/\text{Mksp.(64f)}$; vs. Base. $= 4.508/\text{Mksp.(64f)}$.}
+\end{tabular}
+\end{table*}
+
+Em $n=1$, o multicore NP executa em 5.748 ciclos (27,5\% acima do \emph{baseline}, 4.508) porque substitui $16\times 50=800$ ciclos fixos de disco por $99\times 20=1.980$ ciclos de faltas compuls\'{o}rias sob demanda mais $15\times 4=60$ ciclos de troca de contexto ($3.708+1.980+60=5.748$). A partir de $n=2$, o paralelismo supera o \emph{baseline} em 1,52$\times$ a 1,54$\times$, atingindo 3,02$\times$ em 4 n\'{u}cleos (SJN: 1.491) e \textbf{4,86$\times$ em 8 n\'{u}cleos} (FCFS/RR NP: 928 ciclos; \emph{throughput} de 17,24 vs. 3,55 proc./1.000 ciclos).
+
+Na Fig.~\ref{fig:exp1}(b), adota-se a refer\^{e}ncia sequencial \'{u}nica $T_{\text{seq}}=5.748$, garantindo $S(n)\le n$ em todos os pontos ($S(4)=3{,}86\times$, 96,4\% de efici\^{e}ncia paralela; $S(8)=6{,}19\times$, 77,4\%). Normalizar cada pol\'{i}tica preemptiva pelo seu pr\'{o}prio $T(1)$ em 64 quadros (12.780) produziria ``\emph{speedups} superlineares'' artificiais ($11{,}2\times$ no RR e $12{,}7\times$ na Prioridade em $n=8$) que refletem n\~{a}o paralelismo, mas o colapso da refer\^{e}ncia por \emph{thrashing} (em $n=1$, 16 \emph{working sets} disputam 64 quadros gerando 297 faltas; em $n=8$, processos concluem antes e liberam quadros, caindo para 146 faltas). Em $n=8$ (2 processos/n\'{u}cleo), a cauda dos \emph{jobs} longos (\texttt{job16}: 328 \emph{busy}+280 \emph{stall}; \texttt{job08}: 423+40) reduz a efici\^{e}ncia paralela (Lei de Amdahl \cite{amdahl1967}) e faz o \textbf{SJN ter \emph{makespan} pior que o FCFS} (985 vs. 928) mesmo mantendo o menor AWT (122,75 vs. 130,19), pois empurra tarefas longas para o fim \cite{graham1969}. Sem press\~{a}o de mem\'{o}ria ($M=4.064$), o RR-P em $n=1$ custa exatamente $5.748+(253-15)\times 4=6.700$ ciclos e em $n=8$ supera o modo NP (\textbf{881 vs. 928}), pois o rod\'{i}zio dilui a cauda.
+
+\subsection{Escalonadores, Efeito Comboio e Isolamento de Mem\'{o}ria}
+
+A Fig.~\ref{fig:exp2} compara AWT e ATT em 4 n\'{u}cleos com 64 e 4.064 quadros, e a Fig.~\ref{fig:gantt} exibe o Diagrama de Gantt real.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.61\textwidth]{figuras/fig2_schedulers_comparison.pdf}
+\caption{AWT e ATT das 4 pol\'{i}ticas nos modos NP e P ($n=4$, $Q=15$, LRU): (a--b)~sob press\~{a}o de 64 quadros; (c--d)~sem press\~{a}o (4.064 quadros), mostrando que cerca de metade da penalidade preemptiva em (a--b) decorre da conten\c{c}\~{a}o de mem\'{o}ria.}
+\label{fig:exp2}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.72\textwidth]{figuras/fig6_gantt_4cores.pdf}
+\caption{Diagrama de Gantt real ($n=4$, $M=64$, LRU): (a)~FCFS NP com efeito comboio e ociosidade final; (b)~SJN NP executando curtos em $t=0..87$; (c)~RR preemptivo ($Q=15$) evidenciando quanta, trocas de contexto (cinza) e \emph{stalls} de mem\'{o}ria (laranja hachurado).}
+\label{fig:gantt}
+\end{figure*}
+
+No FCFS NP (Fig.~\ref{fig:gantt}a), \texttt{P1..P4} ocupam os 4 n\'{u}cleos pelos primeiros 323--463 ciclos, impondo \textbf{efeito comboio}: os curtos \texttt{P7..P10} (32--47 ciclos) esperam 442--548 ciclos (AWT = 489,13; ATT = 847,63; Jain = 0,5488), e os n\'{u}cleos 2 e 3 ficam 371 e 150 ciclos ociosos no final. O \textbf{SJN} (Fig.~\ref{fig:gantt}b) despacha \texttt{P7..P10} em $t=0..87$ (espera 0), reduzindo AWT em \textbf{22,5\%} (379,31), ATT em \textbf{13,0\%} (737,81), \emph{makespan} em 5,8\% (1.491 vs. 1.582), ociosidade m\'{a}xima para 108 ciclos e elevando Jain para 0,8843. Na Fig.~\ref{fig:exp2}, confirma-se SJN-P $\equiv$ SJN-NP e FCFS-P $\equiv$ RR-P.
+
+Sob preemp\c{c}\~{a}o ($M=64$), o \textbf{RR} ($Q=15$) derruba a resposta m\'{e}dia em \textbf{5,2$\times$} frente ao FCFS NP (93,75 vs. 492,13) e maximiza Jain (0,9378), mas eleva AWT (1.432,38) e ATT (2.129,88) pelas 238 trocas de contexto (171 migra\c{c}\~{o}es) e 241 faltas (faixa hachurada em $t=400..2.200$ na Fig.~\ref{fig:gantt}c). A \textbf{Prioridade com \emph{aging}} entrega o melhor compromisso preemptivo: resposta quase igual ao RR (99,13; Jain = 0,9283), com \textbf{19,8\% menor ATT} (1.708,63) e \textbf{16,3\% menor \emph{makespan}} (2.379; 189 faltas, 90 \emph{swap-outs}). Comparando Fig.~\ref{fig:exp2}(a--b) com (c--d), remover a press\~{a}o de mem\'{o}ria ($M=4.064$) reduz o AWT do RR de 1.432 para 880 e o ATT de 2.130 para 1.297, provando que \textbf{cerca de metade do custo da preemp\c{c}\~{a}o em 64 quadros vem da competi\c{c}\~{a}o por quadros f\'{i}sicos}.
+
+\subsection{Preven\c{c}\~{a}o de Starvation com Aging}
+
+A Tabela~\ref{tab:aging} confronta a Prioridade preemptiva ($Q=15$, $M=64$) com e sem \emph{aging}. Sem \emph{aging} (\opt{no-aging}), processos P5 sofrem \emph{starvation} severo (resposta m\'{e}dia 4.848,3 em $n=1$, m\'{a}x. 4.908; 945,3 em $n=4$; Jain = 0,6420--0,7829). Com \emph{aging} ($K=30$), a resposta m\'{e}dia dos P5 cai \textbf{10,7$\times$} em $n=1$ (454,3), \textbf{9,0$\times$} em $n=2$ (250,3) e \textbf{5,3$\times$} em $n=4$ (177,7), elevando Jain para \textbf{0,9283--0,9527}. Em contrapartida, em 1--2 n\'{u}cleos as promo\c{c}\~{o}es mant\^{e}m os 16 \emph{working sets} ativos simultaneamente nos 64 quadros (297/285 vs. 99 faltas), quase dobrando o \emph{makespan}.
+
+\begin{table}[!t]
+\centering
+\caption{Prioridade Preemptiva: \emph{Aging} ON vs. \opt{no-aging} ($Q=15$, $K=30$, $M=64$)}
+\label{tab:aging}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{@{}rlrrrrrrr@{}}
+\toprule
+\textbf{$n$} & \textbf{Aging} & \textbf{Mksp.} & \textbf{Resp.} & \textbf{Resp. P5 (M\'{a}x.)} & \textbf{P1} & \textbf{Jain} & \textbf{CS} & \textbf{PF (Swap)} \\
+\midrule
+1 & ON  & 12.780 & 479,1 & \textbf{454,3 (889)} & 316,0 & \textbf{0,9457} & 253 & 297 (205) \\
+1 & OFF & 6.604  & 2.416,8 & 4.848,3 (4.908) & 59,7 & 0,6420 & 229 & 99 (0) \\
+\midrule
+2 & ON  & 6.305  & 222,2 & \textbf{250,3 (396)} & 98,3 & \textbf{0,9527} & 248 & 285 (193) \\
+2 & OFF & 3.163  & 1.123,7 & 2.263,3 (2.293) & 19,7 & 0,6366 & 156 & 99 (0) \\
+\midrule
+4 & ON  & 2.379  & 99,1  & \textbf{177,7 (217)} & 0,0  & \textbf{0,9283} & 201 & 189 (90) \\
+4 & OFF & 1.611  & 418,6 & 945,3 (974) & 0,0  & 0,7829 & 50  & 99 (0) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Utiliza\c{c}\~{a}o M\'{e}dia da CPU vs. Efici\^{e}ncia \'{U}til por N\'{u}cleo}
+
+A Fig.~\ref{fig:exp3} mostra a diferen\c{c}a cr\'{i}tica entre ocupa\c{c}\~{a}o aparente e trabalho \'{u}til. Em 4 n\'{u}cleos sob RR ($Q=15$, $M=64$), a utiliza\c{c}\~{a}o m\'{e}dia atinge \textbf{98,20\%} (95,99\%--100\%), mas a \textbf{efici\^{e}ncia \'{u}til \'{e} apenas 32,63\%} (3.708 ciclos \emph{busy}): \textbf{57,2\%} s\~{a}o \texttt{MEM\_STALL} (6.500 ciclos) e \textbf{8,4\%} s\~{a}o \texttt{CONTEXT\_SWITCH} (952). Reduzindo para $M=16$ quadros (Fig.~\ref{fig:exp3}a), a utiliza\c{c}\~{a}o sobe para \textbf{98,71\%} enquanto a efici\^{e}ncia \'{u}til despenca para \textbf{14,19\%} (80,9\% em \texttt{MEM\_STALL}, 21.140 ciclos) --- retrato cl\'{a}ssico de \emph{thrashing} \cite{denning1968}. Na Fig.~\ref{fig:exp3}(b), o FCFS NP alcan\c{c}a quase o dobro de efici\^{e}ncia \'{u}til (58,60\% vs. 32,63\% em $n=4$), convergindo em $n=8$ (49,95\% vs. 40,55\%) conforme a cauda cresce no NP e o \emph{thrashing} alivia no RR.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.72\textwidth]{figuras/fig3_cpu_util_efficiency.pdf}
+\caption{Utiliza\c{c}\~{a}o e efici\^{e}ncia por n\'{u}cleo: (a)~decomposi\c{c}\~{a}o de ciclos em RR ($Q=15$) para 64 vs. 16 quadros; (b)~utiliza\c{c}\~{a}o aparente vs. efici\^{e}ncia \'{u}til ($n=1,2,4,8$).}
+\label{fig:exp3}
+\end{figure*}
+
+\subsection{Sensibilidade ao Quantum}
+
+Na Fig.~\ref{fig:exp4} ($n=4$, $M=64$), um \emph{quantum} diminuto no RR ($Q=5$ vs. $cs=4$) gera \textbf{690 trocas de contexto} (2.760 ciclos, efici\^{e}ncia 25,80\%, \emph{makespan} 3.593), apesar da menor resposta (73,50). Em $Q=15$, as trocas caem $2{,}9\times$ (238), reduzindo \emph{makespan} (2.841) e ATT (2.129,88). Em $Q=50$, ocorre pico n\~{a}o monot\^{o}nico (\emph{makespan} 3.175, 311 faltas, 120 \emph{dirty write-backs}) por sincroniza\c{c}\~{a}o de rajadas de varredura; em $Q=100$ (42 trocas, \emph{makespan} 2.514, efici\^{e}ncia 36,87\%), o RR aproxima-se do NP, mas piora a resposta $3{,}2\times$ (238,19). Na Prioridade preemptiva, $Q=5$ acoplado a $K=30$ permite concluir P1--P2 antes de promo\c{c}\~{o}es em massa de P5, obtendo o menor \emph{makespan} (1.827, 105 faltas, 1 \emph{dirty WB}, efici\^{e}ncia 50,74\%); em $Q=25\text{--}50$, o \emph{aging} infla os \emph{working sets} (262--292 faltas, 2.887--3.005), recuando em $Q=100$ (2.339).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.72\textwidth]{figuras/fig4_quantum_sensitivity.pdf}
+\caption{Sensibilidade ao \emph{quantum} $Q \in \{5,10,15,25,50,100\}$ ($n=4$, $M=64$, LRU, $cs=4$): (a)~ATT e AWT; (b)~trocas de contexto e efici\^{e}ncia \'{u}til do RR.}
+\label{fig:exp4}
+\end{figure*}
+
+\subsection{Substitui\c{c}\~{a}o de P\'{a}ginas e Anomalia de Belady}
+
+A Fig.~\ref{fig:exp5} e a Tabela~\ref{tab:memoria} comparam FIFO, LRU e Clock. Em press\~{a}o moderada a m\'{e}dia, o \textbf{LRU supera amplamente o FIFO} ao preservar p\'{a}ginas quentes de \texttt{job09..job12} e blocos \texttt{.text}: no RR ($M=64$), reduz faltas em \textbf{29,7\%} (241 vs. 343; \emph{hit rate} 93,50\% vs. 90,75\%; \emph{makespan} $-20{,}5\%$); no FCFS NP ($M=24$), LRU e Clock reduzem faltas em \textbf{40,5\%} e \textbf{44,0\%} (257 e 242 vs. 432) e \emph{makespan} em 31,1\%. Para $M\ge 48$ no FCFS NP, restam apenas as 99 faltas compuls\'{o}rias (0 \emph{swap-outs}). O \textbf{Clock} captura \textbf{82,4\% do ganho do LRU} em RR ($M=64$: 259 faltas, $-24{,}5\%$ vs. FIFO) com apenas 1 bit de refer\^{e}ncia, chegando a superar o LRU em $M=16,24$ (RR) e $M=24,32$ (FCFS) durante rajadas sequenciais \cite{tanenbaum2015}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.75\textwidth]{figuras/fig5_memory_policies_belady.pdf}
+\caption{MMU Tanenbaum (FIFO vs. LRU vs. Clock): (a)~faltas e (b)~\emph{hit rate} em $n=4$ (RR $Q=15$, $M=8..64$); (c)~Anomalia de Belady em \texttt{belady\_job.txt} ($4\to 5$ quadros: FIFO $12\to 13$ vs. LRU $11\to 9$).}
+\label{fig:exp5}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Substitui\c{c}\~{a}o em 4 N\'{u}cleos ($M=8..64$) e Belady ($n=1$)}
+\label{tab:memoria}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\renewcommand{\arraystretch}{0.90}
+\begin{tabular}{@{}lcrrrrrr@{}}
+\toprule
+& & \multicolumn{3}{c}{\textbf{Page Faults}} & \multicolumn{3}{c}{\textbf{Makespan (ciclos)}} \\
+\cmidrule(lr){3-5} \cmidrule(l){6-8}
+\textbf{Cen\'{a}rio} & \textbf{$M$} & \textbf{FIFO} & \textbf{LRU} & \textbf{Clock} & \textbf{FIFO} & \textbf{LRU} & \textbf{Clock} \\
+\midrule
+\multirow{5}{*}{RR ($Q=15$)}
+ & 8      & 1.208 & \textbf{1.145} & 1.189 & 8.645 & \textbf{8.236} & 8.472 \\
+ & 16     & 863   & 837   & \textbf{810}   & 6.655 & 6.535 & \textbf{6.469} \\
+ & 32     & 672   & \textbf{665}   & 680   & \textbf{5.521} & 5.523 & 5.639 \\
+ & 48     & 456   & \textbf{347}   & 392   & 4.321 & \textbf{3.567} & 3.943 \\
+ & 64     & 343   & \textbf{241}   & 259   & 3.575 & \textbf{2.841} & 2.917 \\
+\midrule
+\multirow{5}{*}{FCFS NP}
+ & 8      & 963   & \textbf{840}   & 890   & 7.452 & \textbf{6.752} & 7.032 \\
+ & 16     & 619   & \textbf{506}   & 517   & 5.452 & \textbf{4.722} & 4.852 \\
+ & 24     & 432   & 257   & \textbf{242}   & 4.380 & \textbf{3.019} & 3.020 \\
+ & 32     & 179   & 159   & \textbf{157}   & 2.321 & 2.197 & \textbf{2.177} \\
+ & 48--64 & 99    & 99    & 99    & 1.582 & 1.582 & 1.582 \\
+\midrule
+\multirow{4}{*}{Belady (1c)}
+ & 3      & 17    & \textbf{13}    & 14    & 368   & \textbf{288}   & 308 \\
+ & 4      & 12    & \textbf{11}    & 12    & 268   & \textbf{248}   & 268 \\
+ & 5      & \textbf{13$\uparrow$} & \textbf{9$\downarrow$} & 12$=$ & \textbf{288$\uparrow$} & \textbf{208$\downarrow$} & 268$=$ \\
+ & 6--7   & 6     & 6     & 6     & 148   & 148   & 148 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Na Fig.~\ref{fig:exp5}(c), \texttt{belady\_job.txt} reproduz a \textbf{Anomalia de Belady} em execu\c{c}\~{a}o real: sob FIFO, ampliar $M$ de 4 para 5 quadros \textbf{aumenta} as faltas de \textbf{12 para 13} ($+8{,}3\%$, \emph{makespan} $268\to 288$). A anomalia ocorre em $4\to 5$ (e n\~{a}o $3\to 4$, como na sequ\^{e}ncia pura sem \emph{fetch} verificada em \texttt{test\_mmu}: $9\to 10$) porque o bloco de c\'{o}digo 0 ocupa 1 quadro fixo adicional. O LRU cai monotonicamente ($11\to 9$, $248\to 208$) por ser algoritmo de pilha \cite{mattson1970}, e o Clock mant\'{e}m-se n\~{a}o crescente ($12\to 12$).
+
+% ============================================================================
+\section{Conclus\~{a}o e Trabalhos Futuros}
+% ============================================================================
+
+Este trabalho apresentou um simulador determin\'{i}stico multicore SMP com quatro escalonadores (modos NP e P) e MMU no modelo de Tanenbaum ($12+4$ bits, prote\c{c}\~{a}o por palavra, \emph{dirty write-back} e substitui\c{c}\~{a}o FIFO, LRU e Clock), validado por calibra\c{c}\~{a}o contra o \emph{baseline} (3.708 ciclos), \opt{self-check} e simulador independente em Python (189 cen\'{a}rios, 0 diverg\^{e}ncias). Os resultados comprovam acelera\c{c}\~{a}o de at\'{e} 4,86$\times$ frente ao \emph{baseline} em 8 n\'{u}cleos, elimina\c{c}\~{a}o do efeito comboio pelo SJN ($-22{,}5\%$ em AWT) em contraste com sua cauda em 8 n\'{u}cleos, mitiga\c{c}\~{a}o de \emph{starvation} por \emph{aging} (resposta P5 at\'{e} 10,7$\times$ menor), separa\c{c}\~{a}o entre custo de contexto e press\~{a}o de mem\'{o}ria, exposi\c{c}\~{a}o de \emph{thrashing} pela efici\^{e}ncia \'{u}til (14,2\% vs. 98,7\% de utiliza\c{c}\~{a}o), superioridade de LRU/Clock sobre FIFO (at\'{e} $-44\%$ faltas) e ocorr\^{e}ncia emp\'{i}rica da Anomalia de Belady em $4\to 5$ quadros.
+
+Como limita\c{c}\~{o}es deliberadas de modelagem destacam-se o lote est\'{a}tico em $t=0$, o \emph{stall} de falta de p\'{a}gina no n\'{u}cleo (sem estado \texttt{BLOCKED}) e a aus\^{e}ncia de caches privadas. Trabalhos futuros incluem: (i)~estado \texttt{BLOCKED} com fila de disco para sobrepor lat\^{e}ncia de \emph{swap}; (ii)~caches L1 privadas com protocolo MESI e filas locais com \emph{work stealing}; e (iii)~escalonador MLFQ e admiss\~{a}o din\^{a}mica para exercitar SRTN em carga aberta.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
