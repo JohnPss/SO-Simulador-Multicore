@@ -86,7 +86,8 @@ def save_figure(fig: plt.Figure, fig_dir: Path, stem: str) -> None:
     png_path = fig_dir / f"{stem}.png"
     pdf_path = fig_dir / f"{stem}.pdf"
     fig.savefig(png_path, dpi=300)
-    fig.savefig(pdf_path)
+    # CreationDate fixo (None) torna o PDF byte-a-byte reprodutível entre execuções
+    fig.savefig(pdf_path, metadata={"CreationDate": None})
     plt.close(fig)
     print(f"  [OK] {png_path} + {pdf_path}")
 
