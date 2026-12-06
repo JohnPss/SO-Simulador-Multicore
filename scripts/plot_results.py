@@ -223,7 +223,7 @@ def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
     for p in policies:
         assert r64[(p, "NON_PREEMPTIVE")]["avg_waiting_time"] == rnp[(p, "NON_PREEMPTIVE")]["avg_waiting_time"]
 
-    fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.5))
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 2.5))
     for ax, key, title, ylabel in [
         (axes[0], "avg_waiting_time", "(a) AWT (4 núcleos)", "Tempo médio de espera (ciclos)"),
         (axes[1], "avg_turnaround_time", "(b) ATT (4 núcleos)", "Tempo médio de retorno (ciclos)"),
@@ -241,11 +241,12 @@ def plot_fig2_schedulers_comparison(results_dir: Path, fig_dir: Path) -> None:
         ax.set_xticks(x)
         ax.set_xticklabels(labels)
         ax.set_ylim(0, max(v_np + v_p64 + v_pnp) * 1.15)
-        for group in bars:
+        x_offsets = [-1.5, 0.0, 2.0]
+        for idx, group in enumerate(bars):
             for bar in group:
                 h = bar.get_height()
-                ax.annotate(f"{h:.0f}", xy=(bar.get_x() + bar.get_width() / 2, h), xytext=(0, 2),
-                            textcoords="offset points", ha="center", va="bottom", fontsize=5.6)
+                ax.annotate(f"{h:.0f}", xy=(bar.get_x() + bar.get_width() / 2, h), xytext=(x_offsets[idx], 2),
+                            textcoords="offset points", ha="center", va="bottom", fontsize=5.1)
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="lower center", ncol=3, fontsize=6.8, frameon=False, bbox_to_anchor=(0.5, -0.01))
     fig.tight_layout(rect=[0, 0.08, 1, 1])

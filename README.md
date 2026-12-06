@@ -1,19 +1,14 @@
 # Simulador Multicore RISC 16-bits & Gerenciamento de Memória (Modelo Tanenbaum)
 
-![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
-![Make](https://img.shields.io/badge/Build-Make-orange)
-![Python](https://img.shields.io/badge/Benchmarks-Python%203-3776AB?logo=python)
-![Warnings](https://img.shields.io/badge/Warnings-0%20(-Wall%20-Wextra%20-Wpedantic)-brightgreen)
-
 Simulador determinístico de **arquitetura multicore SMP** e **memória virtual paginada (Modelo Tanenbaum)** em **C++17**, desenvolvido como Trabalho Final da disciplina de **Sistemas Operacionais Modernos** (DECOM-DV / CEFET-MG).
 
-O projeto evolui diretamente o simulador single-core RISC 16 bits (*baseline* `BatchManager`) para um ambiente multicore completo com `n` núcleos compartilhando uma única RAM principal unificada, 4 políticas clássicas de escalonamento nos modos não preemptivo e preemptivo, troca de contexto real, proteção de memória, substituição de páginas (`FIFO`, `LRU` e `Clock`) com *dirty bit* (*write-back*), validação automática funcional (`--self-check`) e pipeline reprodutível de benchmarks e figuras científicas padrão IEEE (`make bench`).
+O projeto estende o simulador single-core RISC 16 bits (*baseline* `BatchManager`) para `n` núcleos compartilhando uma RAM principal unificada, com quatro políticas de escalonamento (não preemptivo e preemptivo), troca de contexto, proteção de memória e substituição de páginas (`FIFO`, `LRU` e `Clock`) com *dirty bit* (*write-back*). Também inclui validação automática (`--self-check`) e scripts para gerar os CSVs e figuras dos experimentos (`make bench`).
 
 ---
 
 ## 1. Visão Geral da Arquitetura
 
-- **Motor Determinístico Lockstep (Ciclo a Ciclo):** um clock global único avança de 1 em 1 ciclo iterando sobre os núcleos `0..n-1` em ordem fixa, garantindo reprodutibilidade **100% bit-a-bit** (zero condições de corrida).
+- **Execução determinística ciclo a ciclo:** um clock global avança de 1 em 1 ciclo percorrendo os núcleos `0..n-1` em ordem fixa, sem threads, garantindo resultados reproduzíveis.
 - **Lote Fixo em `t = 0`:** todos os programas são lidos do disco antes do início do loop de simulação (`Kernel::loadBatch()`). A admissão de novos processos durante a execução é estritamente proibida.
 - **Arquitetura Multicore SMP (`n` configurável):** suporta `1` a `64` núcleos (padrão `4`; benchmarks em `1, 2, 4, 8`), cada qual com sua própria instância isolada de `CPU` (`RegisterBank` `R0..R7`, `PC`, `IR`, `ULA` e `ControlUnit`), conectados a uma fila global `READY` e a uma única RAM principal compartilhada.
 - **Escalonamento (4 Políticas × 2 Modos):**
@@ -22,7 +17,7 @@ O projeto evolui diretamente o simulador single-core RISC 16 bits (*baseline* `B
   - **RR** (*Round Robin* circular com quantum configurável)
   - **Prioridade + Aging** (`1` = maior prioridade, `5` = menor prioridade; promoção por *aging* anti-*starvation* no modo preemptivo, desativável via `--no-aging`)
   - **Troca de Contexto Real:** salva/restaura `CPUContext` (`R0..R7`, `PC`, `IR`) e alterna o espaço de tabela de páginas (`PTBR`/`activePid`) com custo configurável (padrão `4` ciclos; carga fria inicial = `0` ciclos).
-- **Memória Virtual — Modelo Tanenbaum (`MMU`):**
+- **Memória Virtual (Modelo Tanenbaum, `MMU`):**
   - **Palavra de 16 bits** (`uint16_t`) em toda a pilha e **RAM física unificada** de `65.536` palavras (`0x0000..0x01FF` protegida para o SO; até `4.064` quadros de usuário de 16 palavras).
   - **Endereçamento fatiado:** `12 bits` de bloco lógico (`[15:4]`) + `4 bits` de deslocamento interno (`[3:0]`, configurável via `--offset-bits`), com tradução `addrFisico = 512 + frameId * blockSize + offset`.
   - **Proteção e Isolamento:** `PageTable` + `swapImage` por PCB, bloqueio de escrita em `.text` no nível de palavra (`logicalAddr < codeSize`), proteção NX contra *fetch* em `.data` e isolamento estrito da área do SO (`0..511`).
@@ -71,7 +66,7 @@ make run_legacy
 make test
 ```
 
-Executa em sequência as **6 suítes legadas do baseline** (preservando 100% de compatibilidade) mais as **3 novas suítes do simulador multicore**:
+Executa em sequência as **6 suítes legadas do baseline** (mantendo compatibilidade com o simulador original) mais as **3 novas suítes do simulador multicore**:
 
 | Alvo `make` | Escopo Validado |
 |---|---|
@@ -95,10 +90,10 @@ Executa `scripts/run_experiments.py` (baseline single-core + experimentos de esc
 
 ### 3.5 Como os Resultados São Validados
 
-- `--self-check` reexecuta cada job no caminho de dados do baseline original (`CPU::step()` legado + RAM linear) e exige `R0..R7`, `PC`, toda a memória lógica e o nº de instruções idênticos — com preempção, migração entre núcleos e swap de páginas. Todos os cenários do Exp 1, os traces de Gantt e os cenários de 8/12 quadros do Exp 3 rodam com ele.
+- `--self-check` reexecuta cada job no caminho de dados do baseline original (`CPU::step()` legado + RAM linear) e exige `R0..R7`, `PC`, toda a memória lógica e o nº de instruções idênticos, mesmo com preempção, migração entre núcleos e swap de páginas. Todos os cenários do Exp 1, os traces de Gantt e os cenários de 8/12 quadros do Exp 3 rodam com ele.
 - `results/exp0_calibration.csv`: com 1 núcleo e custos de page fault/troca de contexto zerados, o makespan multicore (`3708`) e as instruções (`2926`) são iguais aos ciclos de RAM e instruções do baseline; o `make bench` aborta se divergir.
 - `make test` inclui cenários com linha do tempo calculada à mão (RR com troca de contexto; Prioridade + aging) e a Anomalia de Belady na sequência clássica `1,2,3,4,1,2,5,1,2,3,4,5` (FIFO 3→4 quadros: 9→10 faults; LRU: 10→8).
-- `scripts/verify/`: simulador de referência independente em Python (`refsim.py`), escrito do zero a partir do modelo de tempo. `python3 scripts/verify/compare.py` (depois do `make`) compara o C++ com ele em 189 cenários — métricas por processo, por núcleo, globais e a linha do tempo ciclo a ciclo — e deve terminar com `189 cenarios, 0 falhas`.
+- `scripts/verify/`: simulador de referência independente em Python (`refsim.py`), escrito do zero a partir do modelo de tempo. `python3 scripts/verify/compare.py` (depois do `make`) compara o C++ com ele em 189 cenários (métricas por processo, por núcleo, globais e linha do tempo ciclo a ciclo) e deve terminar com `189 cenarios, 0 falhas`.
 
 ### 3.6 Limpeza de Artefatos de Build
 
@@ -179,7 +174,7 @@ Uso: ./simulador [opcoes] [job1.txt job2.txt ...]
 
 ## 5. Formato de Jobs e Metadados Retrocompatíveis
 
-Os arquivos `.txt` preservam 100% de compatibilidade com a ISA RISC de 16 bits do baseline (`LOAD`, `ADD`, `STORE`, `SUB`, `AND`, `OR`, `BEQ`, `JUMP`, `HALT`). Metadados opcionais para `SJN`/`SRTN` e `PRIORITY` são declarados em comentários `//` (ignorados pelo parser legado):
+Os arquivos `.txt` mantêm compatibilidade com a ISA RISC de 16 bits do baseline (`LOAD`, `ADD`, `STORE`, `SUB`, `AND`, `OR`, `BEQ`, `JUMP`, `HALT`). Metadados opcionais para `SJN`/`SRTN` e `PRIORITY` são declarados em comentários `//` (ignorados pelo parser legado):
 
 ```text
 // @priority 2
@@ -230,7 +225,15 @@ F000
 ├── scripts/
 │   ├── gen_workloads.py              # Mini-assembler determinístico gerador dos 16 workloads
 │   ├── run_experiments.py            # Orquestrador automatizado da matriz experimental
-│   └── plot_results.py               # Gerador das 6 figuras IEEE (300 DPI PNG + PDF vetorial)
+│   ├── plot_results.py               # Gerador das 6 figuras IEEE (300 DPI PNG + PDF vetorial)
+│   └── verify/
+│       ├── refsim.py                 # Simulador de referência independente em Python
+│       └── compare.py                # Verificação ciclo a ciclo C++ vs. Python (189 cenários)
+├── artigo/
+│   ├── main.tex                      # Fonte LaTeX do artigo IEEE (IEEEtran)
+│   ├── refs.bib                      # Referências bibliográficas (BibTeX)
+│   ├── main.pdf                      # PDF compilado do artigo
+│   └── figuras/                      # Figuras vetoriais (.pdf) usadas no artigo
 ├── docs/
 │   ├── interfaces.md                 # Contratos de interface, invariantes e schemas CSV
 │   ├── notas-artigo.md               # Insumo técnico estruturado, pseudocódigos e tabelas para o artigo IEEE
